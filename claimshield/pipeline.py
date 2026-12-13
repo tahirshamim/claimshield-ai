@@ -140,6 +140,7 @@ def run_checks(
         for doc_id, doc in documents.items()
     }
     extraction = ClaimExtraction()
+    details_available = bool(readable)
     if readable:
         try:
             doc_types |= classify_documents(readable)
@@ -151,9 +152,11 @@ def run_checks(
             extraction = extract_claim(readable)
         except llm.LLMError as error:
             errors.append(f"Claim details could not be extracted. {error}")
+            details_available = False
 
     on_step("Checking the panel policy")
     facts = build_facts(form, extraction, doc_types, masked)
+    facts.details_available = details_available
     policy = load_policy()
     if facts.procedures and find_category(facts, policy) is None:
         try:

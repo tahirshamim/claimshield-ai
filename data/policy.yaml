@@ -107,10 +107,10 @@ procedures:
 exclusions:
   - id: cosmetic
     label: "Cosmetic surgery"
-    keywords: ["cosmetic", "rhinoplasty", "liposuction", "abdominoplasty", "breast augmentation", "blepharoplasty", "facelift"]
+    keywords: ["cosmetic", "rhinoplasty", "liposuction", "abdominoplasty", "breast augmentation", "blepharoplasty", "facelift", "rhytidectomy", "septorhinoplasty"]
   - id: dental
     label: "Dental treatment (unless due to an accident)"
-    keywords: ["dental", "tooth extraction", "root canal", "dentures", "dental implant"]
+    keywords: ["dental", "tooth", "teeth", "tooth extraction", "root canal", "dentures", "dental implant"]
     exception_keywords: ["accident", "trauma", "road traffic", "rta", "fall", "assault"]
   - id: infertility
     label: "Infertility treatment"

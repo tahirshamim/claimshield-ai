@@ -57,17 +57,17 @@ KNEE = dict(
 FAILING = {
     "R01": (claim(doc_types=ALL_DOCS - {D.itemized_bill}), "missing_document", "Itemized bill"),
     "R02": (claim(icd_codes=[]), "missing_field", "ICD-10 code"),
-    "R03": (claim(submission_date=date(2026, 11, 20)), "late_submission", "On-time submission"),
-    "R04": (claim(procedures=[fact("Inguinal hernia repair")]), "not_covered", "Covered procedure"),
-    "R05": (claim(procedures=[fact("Cosmetic rhinoplasty")]), "excluded_treatment", "Covered treatment"),
+    "R03": (claim(submission_date=date(2026, 11, 20)), "late_submission", "Late submission"),
+    "R04": (claim(procedures=[fact("Inguinal hernia repair")]), "not_covered", "Procedure not covered"),
+    "R05": (claim(procedures=[fact("Cosmetic rhinoplasty")]), "excluded_treatment", "Excluded treatment"),
     "R06": (claim(**KNEE), "no_preapproval", "Pre-approval number"),
-    "R07": (claim(discharge_date=date(2026, 11, 6)), "stay_over_limit", "Justification for longer stay"),
-    "R08": (claim(billed_amount=180001), "amount_over_limit", "Amount within limit"),
-    "R09": (claim(prior_approved_total=900000), "annual_limit_exceeded", "Annual limit balance"),
+    "R07": (claim(discharge_date=date(2026, 11, 6)), "stay_over_limit", "Stay over limit without a reason"),
+    "R08": (claim(billed_amount=180001), "amount_over_limit", "Amount over limit"),
+    "R09": (claim(prior_approved_total=900000), "annual_limit_exceeded", "Annual limit exceeded"),
     "R10": (claim(doc_types=ALL_DOCS - {D.ultrasound_report}), "missing_document",
             "Ultrasound report or CT report"),
-    "R11": (claim(icd_codes=["J18.9"]), "diagnosis_mismatch", "Diagnosis matching the procedure"),
-    "R12": (claim(discharge_date=date(2026, 11, 1)), "data_inconsistency", "Consistent claim details"),
+    "R11": (claim(icd_codes=["J18.9"]), "diagnosis_mismatch", "Diagnosis does not match the procedure"),
+    "R12": (claim(discharge_date=date(2026, 11, 1)), "data_inconsistency", "Inconsistent claim details"),
     "R13": (claim(referenced_reports=[fact("Chest X-ray")]), "referenced_not_attached",
             "Chest X-ray report"),
 }
@@ -79,7 +79,7 @@ def test_rule_fails(rule):
     result = finding(facts, rule)
     assert (result.passed, result.reason_key, result.items) == (False, reason, [item])
     summary = check_claim(facts).summary
-    assert summary.startswith("Missing: ") and item in summary and summary.endswith("❌")
+    assert summary.startswith(("Missing: ", "Problems: ")) and item in summary and summary.endswith("❌")
 
 
 @pytest.mark.parametrize("rule", [f"R{n:02}" for n in range(1, 14)])
@@ -101,6 +101,10 @@ def test_dental_exclusion_has_accident_exception():
     assert not finding(claim(**dental, source_text="Caries"), "R05").passed
     assert not finding(claim(**dental, source_text="No history of trauma"), "R05").passed
     assert finding(claim(**dental, source_text="Injured in a road traffic accident"), "R05").passed
+
+
+def test_removal_of_teeth_is_dental():
+    assert not finding(claim(procedures=[fact("Removal of teeth 4 and 13")]), "R05").passed
 
 
 def test_opd_visit_is_excluded_but_undated_operation_is_not():
@@ -152,6 +156,16 @@ def test_missing_data_is_not_checked_instead_of_crashing():
     result = check_claim(empty)
     assert len(result.findings) == 13 and not result.ready
     assert not finding(empty, "R07").checked
+
+
+def test_ai_outage_is_reported_as_unchecked_not_as_failure():
+    result = check_claim(ClaimFacts(
+        submission_date=date(2026, 11, 10), doc_types={D.discharge_summary, D.itemized_bill},
+        details_available=False,
+    ))
+    assert result.failed == []
+    assert not result.ready
+    assert result.summary == "Checks are not complete ❌"
 
 
 def test_attached_report_satisfies_reference():

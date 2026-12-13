@@ -27,7 +27,8 @@ Fields:
 - admission_date, discharge_date: YYYY-MM-DD, only when the full date is written.
   Dates such as 05/11/2026 are day/month/year unless that is impossible.
 - diagnoses: the main diagnosis of this admission first, then others. Use final or postoperative
-  wording. Leave out conditions that were ruled out.
+  wording. If that only says the findings are normal, use the reason for the procedure
+  instead, e.g. "Atypical chest pain". Leave out conditions that were ruled out.
 - procedures: operations, deliveries, dialysis or interventions done in this admission, main one
   first. Leave out past procedures, anaesthesia and routine steps of an operation.
 - procedure_planned_or_emergency: "planned" or "emergency", only if the text says so.

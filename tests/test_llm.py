@@ -66,6 +66,13 @@ def test_timeout_goes_straight_to_groq_and_starts_cooldown(monkeypatch):
     assert len(gemini) == 1
 
 
+def test_model_in_cooldown_is_still_tried_when_the_other_fails(monkeypatch):
+    fake(monkeypatch, "gemini", TimeoutError(), '{"word": "recovered"}')
+    fake(monkeypatch, "groq", '{"word": "groq"}', ProviderError(413))
+    assert llm.generate_json("first", Answer, purpose="extract").word == "groq"
+    assert llm.generate_json("second", Answer, purpose="extract").word == "recovered"
+
+
 def test_all_providers_down_raises_safe_error(monkeypatch):
     fake(monkeypatch, "gemini", ProviderError(401))
     fake(monkeypatch, "groq", ProviderError(500))

@@ -127,7 +127,9 @@ def check_claim(facts: ClaimFacts, policy: dict | None = None) -> PolicyResult:
         "discharge_date": "Discharge date",
     }
     missing = [labels[name] for name in general["required_fields"] if not present[name]]
-    if missing:
+    if not facts.details_available:
+        skip("R02", "missing_field", "Dates and diagnosis could not be read because the AI is unavailable.")
+    elif missing:
         fail("R02", "missing_field", f"Not found: {', '.join(missing)}.", missing)
     else:
         ok("R02", "missing_field", "ICD-10 code, admission date and discharge date are present.")
@@ -140,7 +142,7 @@ def check_claim(facts: ClaimFacts, policy: dict | None = None) -> PolicyResult:
         days = (facts.submission_date - facts.discharge_date).days
         text = f"Submitted {days} days after discharge (limit {window})."
         if days > window:
-            fail("R03", "late_submission", text, ["On-time submission"])
+            fail("R03", "late_submission", text, ["Late submission"])
         elif days < 0:
             skip("R03", "late_submission", "Submission date is before discharge. See R12.")
         else:
@@ -151,15 +153,20 @@ def check_claim(facts: ClaimFacts, policy: dict | None = None) -> PolicyResult:
     if rules:
         how = " (AI suggestion, please confirm)" if suggested else ""
         ok("R04", "not_covered", f"Covered category: {rules['label']}{how}.")
+    elif not facts.details_available:
+        skip("R04", "not_covered", "The procedure could not be read because the AI is unavailable.")
     elif names:
-        fail("R04", "not_covered", f"Not in the covered list: {names}.", ["Covered procedure"],
+        fail("R04", "not_covered", f"Not in the covered list: {names}.", ["Procedure not covered"],
              facts.procedures or facts.diagnoses[:1])
     else:
         fail("R04", "not_covered", "No procedure or diagnosis was found in the documents.",
-             ["Covered procedure"])
+             ["Procedure not covered"])
 
     # R05 exclusions
-    _check_exclusions(facts, policy, category, attached, ok, fail)
+    if facts.details_available:
+        _check_exclusions(facts, policy, category, attached, ok, fail)
+    else:
+        skip("R05", "excluded_treatment", "Exclusions could not be checked because the AI is unavailable.")
 
     # R06 pre-approval or emergency note
     if facts.emergency:
@@ -175,7 +182,7 @@ def check_claim(facts: ClaimFacts, policy: dict | None = None) -> PolicyResult:
     elif (facts.pre_approval_number or "").strip():
         ok("R06", "no_preapproval", "Pre-approval number is present.")
     else:
-        fail("R06", "no_preapproval", "Planned surgery needs a pre-approval number.",
+        fail("R06", "no_preapproval", "Not marked as an emergency, so this surgery needs a pre-approval number.",
              ["Pre-approval number"])
 
     # R07 length of stay
@@ -188,10 +195,10 @@ def check_claim(facts: ClaimFacts, policy: dict | None = None) -> PolicyResult:
             ok("R07", "stay_over_limit", text)
         elif reason.value and reason.evidence and reason.evidence.verified:
             fail("R07", "stay_over_limit_justified", f"{text} The doctor's reason was found.",
-                 ["Stay justification review"], [reason])
+                 ["Stay over limit, reason found"], [reason])
         else:
             fail("R07", "stay_over_limit", f"{text} No doctor's justification was found.",
-                 ["Justification for longer stay"])
+                 ["Stay over limit without a reason"])
 
     # R08 amount
     if rules is None or facts.billed_amount is None:
@@ -202,7 +209,7 @@ def check_claim(facts: ClaimFacts, policy: dict | None = None) -> PolicyResult:
         detail = f" for {sessions} session(s)" if rules.get("per_session") else ""
         text = f"Billed PKR {facts.billed_amount:,.0f} (limit PKR {limit:,.0f}{detail})."
         if facts.billed_amount > limit:
-            fail("R08", "amount_over_limit", text, ["Amount within limit"])
+            fail("R08", "amount_over_limit", text, ["Amount over limit"])
         else:
             ok("R08", "amount_over_limit", text)
 
@@ -214,7 +221,7 @@ def check_claim(facts: ClaimFacts, policy: dict | None = None) -> PolicyResult:
         limit = general["annual_limit_per_patient"]
         text = f"Patient total this year would be PKR {total:,.0f} (limit PKR {limit:,.0f})."
         if total > limit:
-            fail("R09", "annual_limit_exceeded", text, ["Annual limit balance"])
+            fail("R09", "annual_limit_exceeded", text, ["Annual limit exceeded"])
         else:
             ok("R09", "annual_limit_exceeded", text)
 
@@ -242,7 +249,7 @@ def check_claim(facts: ClaimFacts, policy: dict | None = None) -> PolicyResult:
             ok("R11", "diagnosis_mismatch", f"ICD-10 {codes} supports {rules['label']}.")
         else:
             fail("R11", "diagnosis_mismatch", f"ICD-10 {codes} does not support {rules['label']}.",
-                 ["Diagnosis matching the procedure"], facts.diagnoses[:1])
+                 ["Diagnosis does not match the procedure"], facts.diagnoses[:1])
 
     # R12 consistency
     problems = []
@@ -254,14 +261,20 @@ def check_claim(facts: ClaimFacts, policy: dict | None = None) -> PolicyResult:
         problems.append(f"{rules['label']} recorded for a {facts.patient_gender} patient")
     if facts.patient_age is not None and not 0 <= facts.patient_age <= 120:
         problems.append(f"Age {facts.patient_age:g} is not plausible")
-    if problems:
-        fail("R12", "data_inconsistency", f"{'. '.join(problems)}.", ["Consistent claim details"])
+    if not facts.details_available:
+        skip("R12", "data_inconsistency", "Dates, sex and age need AI extraction to check.")
+    elif problems:
+        fail("R12", "data_inconsistency", f"{'. '.join(problems)}.", ["Inconsistent claim details"])
     else:
         ok("R12", "data_inconsistency", "Dates, sex and age are consistent.")
 
-    _check_referenced_reports(facts, policy, rules, attached, ok, fail)
+    if facts.details_available:
+        _check_referenced_reports(facts, policy, rules, attached, ok, fail)
+    else:
+        skip("R13", "referenced_not_attached", "Mentioned reports need AI extraction to check.")
     return PolicyResult(
-        category=category, category_label=rules["label"] if rules else None, findings=findings
+        category=category, category_label=rules["label"] if rules else None, findings=findings,
+        complete=facts.details_available,
     )
 
 
@@ -279,7 +292,7 @@ def _check_exclusions(facts, policy, category, attached, ok, fail) -> None:
                 continue
             names = ", ".join(f.value for f in hits)
             fail("R05", "excluded_treatment", f"{exclusion['label']} is excluded: {names}.",
-                 ["Covered treatment"], hits)
+                 ["Excluded treatment"], hits)
             return
         if (
             facts.admission_date is None
@@ -287,7 +300,7 @@ def _check_exclusions(facts, policy, category, attached, ok, fail) -> None:
             and not attached & set(exclusion["inpatient_documents"])
         ):
             fail("R05", "excluded_treatment", f"{exclusion['label']} is excluded.",
-                 ["Proof of admission"])
+                 ["OPD visit without admission"])
             return
     ok("R05", "excluded_treatment", "No excluded treatment was found.")
 

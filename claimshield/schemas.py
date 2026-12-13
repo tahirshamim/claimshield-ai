@@ -82,6 +82,7 @@ class ClaimFacts(BaseModel):
     suggested_category: str | None = None  # LLM tie-break, used only when no rule matches
     prior_approved_total: float = 0.0
     source_text: str = ""
+    details_available: bool = True  # False when AI extraction failed, so "not found" means nothing
 
     @property
     def length_of_stay(self) -> int | None:
@@ -101,10 +102,17 @@ class Finding(BaseModel):
     checked: bool = True  # False = the rule does not apply or lacks data
 
 
+MISSING_REASONS = {
+    "missing_document", "missing_field", "no_preapproval", "no_emergency_note",
+    "referenced_not_attached",
+}
+
+
 class PolicyResult(BaseModel):
     category: str | None
     category_label: str | None
     findings: list[Finding]
+    complete: bool = True  # False when AI extraction failed and some rules could not run
 
     @property
     def failed(self) -> list[Finding]:
@@ -116,11 +124,19 @@ class PolicyResult(BaseModel):
 
     @property
     def ready(self) -> bool:
-        return not self.blocking
+        return self.complete and not self.blocking
 
     @property
     def summary(self) -> str:
         if self.ready:
             return "Ready to submit ✅"
-        items = [item for f in self.blocking for item in f.items]
-        return f"Missing: {', '.join(dict.fromkeys(items))} ❌"
+        missing, problems = [], []
+        for finding in self.blocking:
+            (missing if finding.reason_key in MISSING_REASONS else problems).extend(finding.items)
+        parts = [
+            f"{label}: {', '.join(dict.fromkeys(items))}"
+            for label, items in (("Missing", missing), ("Problems", problems)) if items
+        ]
+        if not self.complete:
+            parts.insert(0, "Checks are not complete")
+        return f"{'. '.join(parts)} ❌"

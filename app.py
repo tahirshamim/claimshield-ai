@@ -5,6 +5,7 @@ import streamlit as st
 from claimshield.ui import page_header
 
 st.set_page_config(page_title="ClaimShield", page_icon="🛡️", layout="wide")
+st.session_state["app_started"] = True  # see claimshield.ui.page_header
 
 
 def home() -> None:

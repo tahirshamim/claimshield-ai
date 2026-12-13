@@ -19,9 +19,9 @@ from claimshield.privacy import scrub_identifiers
 T = TypeVar("T", bound=BaseModel)
 
 RETRIES = 2
-BACKOFF_SECONDS = (1, 2)
+BACKOFF_SECONDS = (1, 4)
 TIMEOUT_SECONDS = 45
-COOLDOWN_SECONDS = 60  # skip a failing model for a while so later calls go straight to fallback
+COOLDOWN_SECONDS = 60  # after a failure, try this model last for a while
 
 _cooldown_until: dict[str, float] = {}
 
@@ -137,10 +137,9 @@ def generate_json(
             return schema.model_validate_json(hit)
 
     failures = []
-    for provider, model, call in providers:
-        if time.monotonic() < _cooldown_until.get(model, 0):
-            failures.append(f"{provider}: skipped after a recent failure")
-            continue
+    # Try providers that failed recently last, but never skip them: they may have recovered.
+    now = time.monotonic()
+    for provider, model, call in sorted(providers, key=lambda p: now < _cooldown_until.get(p[1], 0)):
         for attempt in range(RETRIES + 1):
             started = time.monotonic()
             try:
@@ -156,6 +155,7 @@ def generate_json(
                 if not isinstance(error, ValidationError):
                     _cooldown_until[model] = time.monotonic() + COOLDOWN_SECONDS
                 break
+            _cooldown_until.pop(model, None)
             log(provider, model, loggable(text), started)
             db.cache_put(cache_key(model), text)
             return result

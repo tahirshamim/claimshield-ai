@@ -21,11 +21,12 @@ result = claim.policy
 (st.success if result.ready else st.error)(f"**{result.summary}**")
 stay = claim.facts.length_of_stay
 amount = claim.facts.billed_amount
-columns = st.columns([2, 1, 1, 1])
-columns[0].metric("Category", result.category_label or "Not covered")
-columns[1].metric("Stay", "Unknown" if stay is None else f"{stay} days")
-columns[2].metric("Billed (PKR)", "Unknown" if amount is None else f"{amount:,.0f}")
-columns[3].metric("Checks failed", len(result.failed))
+category = result.category_label or ("Not covered" if result.complete else "Unknown")
+st.markdown(f"**Category:** {plain(category)}")
+columns = st.columns(3)
+columns[0].metric("Stay", "Unknown" if stay is None else f"{stay} days")
+columns[1].metric("Billed (PKR)", "Unknown" if amount is None else f"{amount:,.0f}")
+columns[2].metric("Checks failed", len(result.failed))
 
 checklist, details, documents = st.tabs(["Policy checklist", "Extracted details", "Documents"])
 

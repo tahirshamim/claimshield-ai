@@ -10,9 +10,11 @@ SAFETY_BANNER = "Synthetic/anonymized data only, not medical advice"
 def page_header(title: str) -> None:
     """Draw the safety banner and title.
 
-    Pages call this themselves because Streamlit can run a page file without app.py
-    when a page URL is the first request after a server start.
+    Streamlit can run a page file without app.py when a page URL is the first request
+    after a server start. In that case go to app.py once, so the navigation is set up.
     """
+    if "app_started" not in st.session_state:
+        st.switch_page("app.py")
     st.warning(SAFETY_BANNER, icon=":material/warning:")
     st.title(title)
 
