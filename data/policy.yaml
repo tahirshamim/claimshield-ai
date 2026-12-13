@@ -1,0 +1,145 @@
+# Sample Panel Policy — encoded from the Infinity Hack '26 Health Track PDF (Appendix).
+# The policy engine (claimshield/policy.py) reads ONLY this file. Change rules here, not in code.
+
+policy_name: "Sample Panel Policy (Infinity Hack '26)"
+currency: PKR
+
+general:
+  annual_limit_per_patient: 1000000
+  submission_window_days: 15          # from discharge date
+  required_documents:                 # every claim
+    - discharge_summary
+    - itemized_bill
+  required_fields:
+    - icd10_code                      # diagnosis with ICD-10 code
+    - admission_date
+    - discharge_date
+  planned_surgery_requires: pre_approval_number
+  emergency_requires: emergency_note  # emergencies exempt from pre-approval
+
+# icd_prefixes = diagnosis codes that justify this procedure (used for "diagnosis doesn't match procedure").
+# is_surgery = planned cases need pre-approval.
+procedures:
+  appendectomy:
+    label: "Appendectomy"
+    aliases: ["appendectomy", "appendicectomy", "laparoscopic appendectomy", "open appendectomy"]
+    max_stay_days: 3
+    max_amount: 180000
+    extra_documents: [[ultrasound_report, ct_report], operative_note]   # inner list = any one of
+    icd_prefixes: ["K35", "K36", "K37", "K38"]
+    is_surgery: true
+  cholecystectomy:
+    label: "Cholecystectomy (gallbladder)"
+    aliases: ["cholecystectomy", "laparoscopic cholecystectomy", "gallbladder removal"]
+    max_stay_days: 3
+    max_amount: 220000
+    extra_documents: [ultrasound_report, operative_note]
+    icd_prefixes: ["K80", "K81", "K82", "K87"]
+    is_surgery: true
+  normal_delivery:
+    label: "Normal delivery"
+    aliases: ["normal vaginal delivery", "spontaneous vaginal delivery", "nvd", "svd", "vaginal delivery"]
+    max_stay_days: 2
+    max_amount: 80000
+    extra_documents: [antenatal_record]
+    icd_prefixes: ["O80", "O60", "O62", "O63", "O64", "O65", "O66", "O67", "O68", "O69", "O70", "O71", "O72", "O73", "O74", "O75", "O76", "O77", "O78", "O79", "Z37", "Z38", "Z39"]
+    is_surgery: false
+    sex: female
+  c_section:
+    label: "C-section"
+    aliases: ["cesarean section", "caesarean section", "c-section", "lscs", "low transverse cesarean"]
+    max_stay_days: 4
+    max_amount: 160000
+    extra_documents: [antenatal_record, operative_note]
+    icd_prefixes: ["O82", "O32", "O33", "O34", "O36", "O41", "O42", "O60", "O62", "O63", "O64", "O65", "O66", "O68", "O69", "O75", "Z37"]
+    is_surgery: true
+    sex: female
+  coronary_angiography:
+    label: "Coronary angiography"
+    aliases: ["coronary angiography", "cardiac catheterization", "left heart catheterization", "coronary angiogram"]
+    max_stay_days: 2
+    max_amount: 150000
+    extra_documents: [ecg, cardiologist_note, cath_lab_report]
+    icd_prefixes: ["I20", "I21", "I22", "I24", "I25", "R07"]
+    is_surgery: true
+  angioplasty:
+    label: "Coronary angioplasty"
+    aliases: ["angioplasty", "pci", "ptca", "percutaneous coronary intervention", "coronary stent", "stent placement"]
+    max_stay_days: 4
+    max_amount: 500000
+    extra_documents: [ecg, cardiologist_note, cath_lab_report]
+    icd_prefixes: ["I20", "I21", "I22", "I24", "I25"]
+    is_surgery: true
+  joint_replacement:
+    label: "Knee / hip replacement"
+    aliases: ["total knee arthroplasty", "total knee replacement", "tka", "total hip arthroplasty", "total hip replacement", "tha", "hemiarthroplasty"]
+    max_stay_days: 5
+    max_amount: 600000
+    extra_documents: [xray_report, orthopedic_note, implant_invoice]
+    icd_prefixes: ["M16", "M17", "M87", "S72", "M05", "M06"]
+    is_surgery: true
+  pneumonia:
+    label: "Pneumonia (medical admission)"
+    aliases: ["pneumonia", "community acquired pneumonia", "cap", "lobar pneumonia", "bronchopneumonia"]
+    max_stay_days: 5
+    max_amount: 120000
+    extra_documents: [chest_xray, cbc_report]
+    icd_prefixes: ["J12", "J13", "J14", "J15", "J16", "J17", "J18", "J69"]
+    is_surgery: false
+  dka:
+    label: "Diabetes complications (DKA)"
+    aliases: ["diabetic ketoacidosis", "dka", "hyperglycemic crisis"]
+    max_stay_days: 5
+    max_amount: 150000
+    extra_documents: [[blood_sugar_report, abg_report]]
+    icd_prefixes: ["E10.1", "E11.1", "E13.1", "E08.1", "E09.1"]
+    is_surgery: false
+  dialysis:
+    label: "Dialysis (per session)"
+    aliases: ["hemodialysis", "haemodialysis", "dialysis", "peritoneal dialysis"]
+    max_stay_days: 0                  # day case
+    max_amount: 8000                  # per session
+    per_session: true
+    extra_documents: [nephrologist_prescription, renal_function_tests]
+    icd_prefixes: ["N18", "N17", "N19", "Z99.2", "Z49"]
+    is_surgery: false
+
+exclusions:
+  - id: cosmetic
+    label: "Cosmetic surgery"
+    keywords: ["cosmetic", "rhinoplasty", "liposuction", "abdominoplasty", "breast augmentation", "blepharoplasty", "facelift"]
+  - id: dental
+    label: "Dental treatment (unless due to an accident)"
+    keywords: ["dental", "tooth extraction", "root canal", "dentures", "dental implant"]
+    exception_keywords: ["accident", "trauma", "road traffic", "rta", "fall", "assault"]
+  - id: infertility
+    label: "Infertility treatment"
+    keywords: ["ivf", "in vitro fertilization", "infertility", "iui", "intrauterine insemination", "embryo transfer"]
+  - id: experimental
+    label: "Experimental treatment"
+    keywords: ["experimental", "investigational", "clinical trial", "off-label protocol"]
+  - id: opd
+    label: "OPD visit without admission"
+    rule: "no admission_date and not dialysis"
+
+# Severity weights feed the rejection-risk score (claimshield/risk.py).
+rejection_reasons:
+  missing_document:        {label: "Missing required document",                       severity: high,   weight: 30}
+  stay_over_limit:         {label: "Stay longer than limit without justification",    severity: high,   weight: 25}
+  stay_over_limit_justified: {label: "Stay over limit (doctor justification found)",  severity: low,    weight: 5}
+  diagnosis_mismatch:      {label: "Diagnosis doesn't match the procedure",           severity: high,   weight: 30}
+  no_preapproval:          {label: "No pre-approval for planned surgery",             severity: high,   weight: 35}
+  no_emergency_note:       {label: "Emergency claimed but no emergency note",         severity: medium, weight: 15}
+  amount_over_limit:       {label: "Amount over the limit",                           severity: high,   weight: 25}
+  annual_limit_exceeded:   {label: "Annual coverage limit exceeded",                  severity: high,   weight: 30}
+  excluded_treatment:      {label: "Excluded treatment",                              severity: high,   weight: 50}
+  late_submission:         {label: "Late submission (>15 days after discharge)",       severity: high,   weight: 40}
+  missing_field:           {label: "Missing required field",                          severity: medium, weight: 15}
+  not_covered:             {label: "Procedure not in covered list",                   severity: high,   weight: 40}
+  data_inconsistency:      {label: "Inconsistent data (dates/sex/age)",                severity: medium, weight: 15}
+  referenced_not_attached: {label: "Report mentioned in notes but not attached",      severity: medium, weight: 10}
+
+risk_thresholds:   # total weight -> level
+  low: 0           # 0-19
+  medium: 20       # 20-44
+  high: 45         # 45+
