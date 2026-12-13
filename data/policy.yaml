@@ -72,7 +72,7 @@ procedures:
     is_surgery: true
   joint_replacement:
     label: "Knee / hip replacement"
-    aliases: ["total knee arthroplasty", "total knee replacement", "tka", "total hip arthroplasty", "total hip replacement", "tha", "hemiarthroplasty"]
+    aliases: ["knee replacement", "hip replacement", "knee arthroplasty", "hip arthroplasty", "total knee arthroplasty", "total knee replacement", "tka", "total hip arthroplasty", "total hip replacement", "tha", "hemiarthroplasty"]
     max_stay_days: 5
     max_amount: 600000
     extra_documents: [xray_report, orthopedic_note, implant_invoice]
@@ -120,7 +120,20 @@ exclusions:
     keywords: ["experimental", "investigational", "clinical trial", "off-label protocol"]
   - id: opd
     label: "OPD visit without admission"
-    rule: "no admission_date and not dialysis"
+    rule: "no admission_date, no inpatient document and not dialysis"
+    # An operative note without dates is a missing field (R02), not an OPD visit.
+    inpatient_documents: [discharge_summary, operative_note, cath_lab_report, emergency_note]
+
+# R13: words that show a report is mentioned, and the document types that prove it is attached.
+referenced_reports:
+  - {label: "CT report", keywords: ["ct", "ct scan", "cat scan", "computed tomography"], documents: [ct_report]}
+  - {label: "Ultrasound report", keywords: ["ultrasound", "usg", "sonogram", "ultrasonography"], documents: [ultrasound_report]}
+  - {label: "Chest X-ray report", keywords: ["chest x-ray", "chest xray", "cxr", "chest radiograph"], documents: [chest_xray]}
+  - {label: "X-ray report", keywords: ["x-ray", "x-rays", "xray", "radiograph", "radiographs"], documents: [xray_report, chest_xray]}
+  - {label: "ECG", keywords: ["ecg", "ekg", "electrocardiogram"], documents: [ecg]}
+  - {label: "CBC report", keywords: ["cbc", "complete blood count"], documents: [cbc_report]}
+  - {label: "ABG report", keywords: ["abg", "arterial blood gas", "arterial blood gases"], documents: [abg_report]}
+  - {label: "Renal function tests", keywords: ["renal function tests", "rft", "rfts"], documents: [renal_function_tests]}
 
 # Severity weights feed the rejection-risk score (claimshield/risk.py).
 rejection_reasons:
