@@ -14,6 +14,7 @@ from pydantic import BaseModel, ValidationError
 
 from claimshield import audit, db
 from claimshield.config import get_settings
+from claimshield.privacy import scrub_identifiers
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -97,6 +98,7 @@ def generate_json(
     Raises LLMError when every provider fails. Every attempt is written to the audit log.
     """
     images = images or []
+    prompt = scrub_identifiers(prompt)
     settings = get_settings()
     providers: list[tuple[str, str, Callable[..., str]]] = []
     gemini_model = settings.gemini_vision_model if images else settings.gemini_model
