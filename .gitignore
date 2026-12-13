@@ -4,3 +4,24 @@
 __pycache__/
 *.db
 data/raw/
+
+# Secrets (only .env.example is ever committed)
+.env.*
+!.env.example
+
+# Python / tooling
+venv/
+*.py[cod]
+.pytest_cache/
+.coverage
+
+# SQLite side files
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Editor / OS
+.claude/settings.local.json
+.idea/
+.DS_Store
+Thumbs.db

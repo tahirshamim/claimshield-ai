@@ -1,0 +1,14 @@
+streamlit
+google-genai
+groq
+pymupdf
+pytesseract
+pillow
+rapidfuzz
+pandas
+pyarrow
+pydantic
+pyyaml
+python-docx
+python-dotenv
+pytest
