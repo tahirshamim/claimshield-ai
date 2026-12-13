@@ -11,6 +11,7 @@ from streamlit.errors import StreamlitAPIException
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 POLICY_PATH = DATA_DIR / "policy.yaml"
+DB_PATH = ROOT / "claimshield.db"
 
 load_dotenv(ROOT / ".env", encoding="utf-8")
 
