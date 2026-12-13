@@ -102,6 +102,21 @@ class Finding(BaseModel):
     checked: bool = True  # False = the rule does not apply or lacks data
 
 
+class IcdSuggestion(BaseModel):
+    code: str
+    description: str
+    confidence: float
+    evidence: Evidence
+    alternatives: list[tuple[str, str]] = []  # (code, description)
+    rationale: str = ""
+
+
+class RiskResult(BaseModel):
+    score: int
+    level: Literal["Low", "Medium", "High"]
+    top_reason: str
+
+
 MISSING_REASONS = {
     "missing_document", "missing_field", "no_preapproval", "no_emergency_note",
     "referenced_not_attached",
