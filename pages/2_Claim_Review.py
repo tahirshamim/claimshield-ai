@@ -2,6 +2,7 @@ import streamlit as st
 
 from claimshield import icd
 from claimshield.extract import iter_facts
+from claimshield.messages import patient_message, whatsapp_link
 from claimshield.policy import doc_label, load_policy
 from claimshield.risk import past_rejections
 from claimshield.ui import highlight_html, page_header, plain
@@ -153,6 +154,19 @@ with st.container(border=True):
         st.error(f"**Rejected by the panel:** {plain(reasons[row['rejection_reason']]['label'])}")
         if row["rejection_note"]:
             st.caption(f"Panel's words: {plain(row['rejection_note'])}")
+
+with st.container(border=True, key="patient_update"):
+    st.subheader("Patient update")
+    messages = patient_message(row["status"], row["claim_no"], result)
+    language = st.segmented_control(
+        "Language", list(messages), default="English", required=True, key="language"
+    )
+    # "plaintext" makes the browser lay out Urdu from right to left.
+    st.html("<style>.st-key-patient_update code {unicode-bidi: plaintext; text-align: start;"
+            " font-family: inherit; font-size: 1rem; line-height: 1.9}</style>")
+    st.code(messages[language], language=None, wrap_lines=True)
+    st.link_button("Open in WhatsApp", whatsapp_link(messages[language]), icon=":material/chat:")
+    st.caption("Copy the text with the icon in its corner. Nothing is sent automatically.")
 
 checklist, details, documents = st.tabs(["Policy checklist", "Extracted details", "Documents"])
 
