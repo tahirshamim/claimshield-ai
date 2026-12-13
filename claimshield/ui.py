@@ -49,8 +49,11 @@ def find_spans(text: str, quotes: list[str]) -> list[tuple[int, int]]:
     return merged
 
 
-def highlight_html(text: str, quotes: list[str]) -> str:
-    """Numbered document lines with the quotes marked. All document text is HTML-escaped."""
+def highlight_html(text: str, quotes: list[str], only_marked: bool = False) -> str:
+    """Numbered document lines with the quotes marked. All document text is HTML-escaped.
+
+    only_marked=True leaves out lines without a mark but keeps the real line numbers.
+    """
     spans = find_spans(text, quotes)
     rows, position = [], 0
     for number, line in enumerate(text.split("\n"), start=1):
@@ -62,12 +65,14 @@ def highlight_html(text: str, quotes: list[str]) -> str:
                 parts.append(f"<mark>{html.escape(text[start:end])}</mark>")
                 cursor = end
         parts.append(html.escape(text[cursor:end_of_line]))
+        position = end_of_line + 1
+        if only_marked and len(parts) == 1:
+            continue
         rows.append(
             f'<div style="display:flex"><span style="flex:0 0 2.75rem;color:#6B7F86;'
             f'user-select:none">{number}</span><span style="white-space:pre-wrap;'
             f'overflow-wrap:anywhere;min-width:0">{"".join(parts) or "&nbsp;"}</span></div>'
         )
-        position = end_of_line + 1
     return (
         '<div style="font-family:monospace;font-size:0.85rem;line-height:1.6;background:#F1F7F7;'
         'border-radius:8px;padding:1rem;max-height:560px;overflow:auto">'

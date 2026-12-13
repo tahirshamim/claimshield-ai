@@ -172,7 +172,7 @@ def run_checks(
 
     on_step("Checking the panel policy")
     facts = build_facts(form, extraction, doc_types, masked)
-    if not facts.icd_codes and suggestion:
+    if not facts.icd_codes and suggestion and suggestion.confidence >= icd.MIN_AUTO_CONFIDENCE:
         facts.icd_codes = [suggestion.code]
     facts.details_available = details_available
     policy = load_policy()

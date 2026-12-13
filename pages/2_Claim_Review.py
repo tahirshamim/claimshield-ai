@@ -66,7 +66,7 @@ with st.container(border=True):
         st.markdown(f"**{current}** · {plain(icd.lookup(current))}")
         st.caption(state)
     else:
-        st.write("No code was found.")
+        st.write("No code is set yet. Please confirm one below." if suggestion else "No code was found.")
     if suggestion:
         if current != suggestion.code:
             st.info(f"AI suggests **{suggestion.code}** · {plain(suggestion.description)}")
@@ -75,7 +75,10 @@ with st.container(border=True):
         source = claim.documents.get(suggestion.evidence.doc_id)
         if source:
             st.caption(f"Evidence from {plain(source.filename)}")
-            st.html(highlight_html(suggestion.evidence.quote, [suggestion.evidence.quote]))
+            st.html(highlight_html(
+                claim.masked_texts[suggestion.evidence.doc_id], [suggestion.evidence.quote],
+                only_marked=True,
+            ))
         else:
             st.caption("The evidence quote was not found in the documents. Please check the code.")
 

@@ -9,6 +9,7 @@ from claimshield.config import ROOT
 from claimshield.ingest import IngestError
 from claimshield.pipeline import ClaimForm, find_icd_codes, prior_approved_total, run_checks
 from claimshield.samples import list_samples
+from claimshield.schemas import Evidence, IcdSuggestion
 from claimshield.ui import plain
 
 FORM = ClaimForm(submission_date=date(2026, 11, 12), emergency=True)
@@ -154,3 +155,14 @@ def test_review_page_confirms_a_typed_code(fake_llm):
     app.button[0].click().run()
     assert not app.exception
     assert app.session_state["claim"].facts.icd_codes == ["K35.890"]
+
+
+@pytest.mark.parametrize(("confidence", "used"), [(0.9, ["J18.9"]), (0.2, [])])
+def test_low_confidence_code_waits_for_staff(fake_llm, monkeypatch, confidence, used):
+    suggestion = IcdSuggestion(
+        code="J18.9", description="Pneumonia", confidence=confidence, evidence=Evidence(quote="x")
+    )
+    monkeypatch.setattr(pipeline.icd, "suggest_icd", lambda extraction: (suggestion, None))
+    claim = run_checks([("a.txt", b"DISCHARGE SUMMARY")], FORM)
+    assert claim.facts.icd_codes == used
+    assert claim.icd is suggestion

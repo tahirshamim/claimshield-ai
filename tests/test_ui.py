@@ -19,3 +19,8 @@ def test_document_html_is_escaped_inside_and_outside_marks():
 
 def test_overlapping_quotes_are_merged_and_missing_ones_ignored():
     assert find_spans("acute appendicitis", ["acute app", "appendicitis", "knee replacement"]) == [(0, 18)]
+
+
+def test_only_marked_lines_keep_their_real_numbers():
+    html = highlight_html("first\nacute fever\nlast", ["fever"], only_marked=True)
+    assert ">2</span>" in html and "first" not in html and "last" not in html
