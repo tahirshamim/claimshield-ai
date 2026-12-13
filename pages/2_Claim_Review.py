@@ -5,7 +5,7 @@ from claimshield.extract import iter_facts
 from claimshield.messages import patient_message, whatsapp_link
 from claimshield.policy import doc_label, load_policy
 from claimshield.risk import past_rejections
-from claimshield.ui import highlight_html, page_header, plain
+from claimshield.ui import highlight_html, page_header, pakistan_time, plain
 from claimshield.workflow import (
     WorkflowError, approve_and_submit, confirm_code, get_row, load_claim, mark_paid, mark_rejected,
 )
@@ -46,7 +46,7 @@ with st.container(border=True):
         rejected, total, common = past_rejections(result.category)
         if rejected:
             right.caption(
-                f"Synthetic history: {rejected} of {total} past {plain(category)} claims were "
+                f"Past claims (demo data): {rejected} of {total} {plain(category)} claims were "
                 f"rejected, most often for: {plain(common).lower()}."
             )
     else:
@@ -134,10 +134,12 @@ with st.container(border=True):
             on_click=step, args=(approve_and_submit, claim_id, name, reviewed, accept),
         )
         if not (name.strip() and reviewed and accept):
-            st.caption("Enter your name, press Enter, and tick the box to unlock the button.")
+            st.caption("Enter your name, press Enter, and tick every box to unlock the button.")
     else:
-        when = (row["approved_at"] or "")[:16].replace("T", " ")
-        st.markdown(f"Approved and submitted by **{plain(row['approved_by'])}** on {when} UTC")
+        st.markdown(
+            f"Approved and submitted by **{plain(row['approved_by'])}** on "
+            f"{pakistan_time(row['approved_at'])}"
+        )
     if row["status"] == "submitted":
         st.write("What did the panel decide? ClaimShield does not contact the insurer.")
         st.button("Mark as paid", key="paid", on_click=step, args=(mark_paid, claim_id))
@@ -162,8 +164,9 @@ with st.container(border=True, key="patient_update"):
         "Language", list(messages), default="English", required=True, key="language"
     )
     # "plaintext" makes the browser lay out Urdu from right to left.
-    st.html("<style>.st-key-patient_update code {unicode-bidi: plaintext; text-align: start;"
-            " font-family: inherit; font-size: 1rem; line-height: 1.9}</style>")
+    st.html("<style>.st-key-patient_update pre, .st-key-patient_update pre * {display: block;"
+            " unicode-bidi: plaintext; text-align: start; font-family: 'Source Sans', 'Segoe UI',"
+            " Tahoma, sans-serif !important; font-size: 1.05rem; line-height: 1.9}</style>")
     st.code(messages[language], language=None, wrap_lines=True)
     st.link_button("Open in WhatsApp", whatsapp_link(messages[language]), icon=":material/chat:")
     st.caption("Copy the text with the icon in its corner. Nothing is sent automatically.")

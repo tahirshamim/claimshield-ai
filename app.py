@@ -2,19 +2,20 @@
 
 import streamlit as st
 
+from claimshield.seed import ensure_seeded
 from claimshield.ui import page_header
 
 st.set_page_config(page_title="ClaimShield", page_icon="🛡️", layout="wide")
 st.session_state["app_started"] = True  # see claimshield.ui.page_header
+ensure_seeded()
 
 
 def home() -> None:
     page_header("ClaimShield")
     st.subheader("Check a hospital insurance claim before you submit it")
     st.write(
-        "ClaimShield is being built to check Sehat Card and corporate panel claims against "
-        "the panel policy, suggest ICD-10 codes with evidence, score the risk of rejection, "
-        "and draft appeals for rejected claims."
+        "ClaimShield checks Sehat Card and corporate panel claims against the panel policy, "
+        "suggests ICD-10 codes with evidence, and scores the risk of rejection."
     )
     st.write("Staff review and approve every claim. AI output is only a suggestion.")
 

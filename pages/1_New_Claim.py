@@ -14,6 +14,10 @@ PANELS = ["Sehat Card", "Corporate Panel"]
 
 page_header("New Claim")
 st.write("Add the claim documents and check them against the panel policy before you submit.")
+st.caption(
+    "This is a shared demo: checked claims are saved and other visitors can open them. "
+    "Never upload a real patient's documents."
+)
 
 samples = list_samples()
 choice = st.selectbox("Start with", [UPLOAD, *samples], key="sample")

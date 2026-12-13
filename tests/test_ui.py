@@ -1,4 +1,4 @@
-from claimshield.ui import find_spans, highlight_html
+from claimshield.ui import find_spans, highlight_html, pakistan_time
 
 
 def test_quote_is_marked_across_different_spacing_and_case():
@@ -24,3 +24,7 @@ def test_overlapping_quotes_are_merged_and_missing_ones_ignored():
 def test_only_marked_lines_keep_their_real_numbers():
     html = highlight_html("first\nacute fever\nlast", ["fever"], only_marked=True)
     assert ">2</span>" in html and "first" not in html and "last" not in html
+
+
+def test_stored_time_is_shown_in_pakistan_time():
+    assert pakistan_time("2026-12-13T19:31:06+00:00") == "14 Dec 2026, 00:31:06"

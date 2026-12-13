@@ -2,6 +2,7 @@
 
 import html
 import re
+from datetime import datetime, timedelta, timezone
 
 import streamlit as st
 from rapidfuzz import fuzz
@@ -19,6 +20,12 @@ def page_header(title: str) -> None:
         st.switch_page("app.py")
     st.warning(SAFETY_BANNER, icon=":material/warning:")
     st.title(title)
+
+
+def pakistan_time(timestamp: str) -> str:
+    """A stored UTC time as Pakistan time, which has no daylight saving."""
+    local = datetime.fromisoformat(timestamp).astimezone(timezone(timedelta(hours=5)))
+    return local.strftime("%d %b %Y, %H:%M:%S")
 
 
 def plain(text: str | None) -> str:
