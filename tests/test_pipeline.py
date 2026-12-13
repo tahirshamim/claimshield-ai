@@ -4,43 +4,25 @@ from datetime import date
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from claimshield import db, llm, pipeline
+from claimshield import db, llm, pipeline, workflow
 from claimshield.config import ROOT
 from claimshield.ingest import IngestError
 from claimshield.pipeline import ClaimForm, find_icd_codes, prior_approved_total, run_checks
 from claimshield.samples import list_samples
 from claimshield.schemas import Evidence, IcdSuggestion
 from claimshield.ui import plain
+from conftest import quote
 
 FORM = ClaimForm(submission_date=date(2026, 11, 12), emergency=True)
 PACK_A = "A. Emergency appendectomy, complete file"
 
 
-def quote(value, text):
-    return {"value": value, "confidence": 0.9, "evidence": {"quote": text, "doc_id": None}}
-
-
-@pytest.fixture
-def fake_llm(monkeypatch):
-    """Answer like a good LLM would for the appendectomy pack."""
-    prompts = []
-
-    def call(model, prompt, schema, images):
-        prompts.append(prompt)
-        if schema["title"] == "_Classification":
-            return '{"documents": []}'  # falls back to headings
-        return json.dumps({
-            "patient_gender": quote("male", "Sex: Male"),
-            "admission_date": quote("2026-11-02", "Date of Admission: 2026-11-02"),
-            "discharge_date": quote("2026-11-04", "Date of Discharge: 2026-11-04"),
-            "diagnoses": [quote("Acute appendicitis", "Acute appendicitis")],
-            "procedures": [quote("Laparoscopic appendectomy", "laparoscopic appendectomy")],
-            "billed_amount_pkr": quote("165500", "TOTAL BILLED AMOUNT (PKR) 165,500"),
-            "referenced_reports": [quote("Ultrasound", "Ultrasound abdomen showed")],
-        })
-
-    monkeypatch.setattr(llm, "_call_gemini", call)
-    return prompts
+def add_past_claims(*rows):
+    with db.connect() as conn:
+        conn.executemany(
+            "INSERT INTO claims (patient_ref, billed_amount, status, admission_date, approved_by,"
+            " approved_at) VALUES (?,?,?,?,'x','2026-01-02')", rows,
+        )
 
 
 def test_complete_sample_is_ready_and_no_personal_data_is_sent(fake_llm):
@@ -85,14 +67,11 @@ def test_icd_codes_are_read_only_next_to_the_word_icd():
     assert find_icd_codes(["Vitamin B12, T10 fracture"]) == []
 
 
-def test_prior_total_counts_paid_claims_of_the_year(tmp_path, monkeypatch):
-    path = tmp_path / "history.csv"
-    path.write_text(
-        "patient_ref,amount,status,admission_date\nPT-1,100,paid,2026-01-01\n"
-        "PT-1,50,rejected,2026-01-01\nPT-1,70,paid,2025-01-01\nPT-2,9,paid,2026-01-01\n",
-        encoding="utf-8",
+def test_prior_total_counts_paid_claims_of_the_year():
+    add_past_claims(
+        ("PT-1", 100, "paid", "2026-01-01"), ("PT-1", 50, "rejected", "2026-01-01"),
+        ("PT-1", 70, "paid", "2025-01-01"), ("PT-2", 9, "paid", "2026-01-01"),
     )
-    monkeypatch.setattr(pipeline, "HISTORY_PATH", path)
     assert prior_approved_total("pt-1", 2026) == 100
     assert prior_approved_total("", 2026) == 0
 
@@ -148,13 +127,14 @@ def test_code_outside_the_official_list_is_ignored_with_a_warning(fake_llm):
 
 def test_review_page_confirms_a_typed_code(fake_llm):
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
-    app.session_state["claim"] = run_checks(list_samples()[PACK_A].files(), FORM)
+    claim_id = workflow.check_new_claim(list_samples()[PACK_A].files(), FORM)
+    app.session_state["claim_id"] = claim_id
     app.switch_page("pages/2_Claim_Review.py").run()
     assert not app.exception
     app.text_input[0].set_value("K35.890")
     app.button[0].click().run()
     assert not app.exception
-    assert app.session_state["claim"].facts.icd_codes == ["K35.890"]
+    assert workflow.load_claim(claim_id).facts.icd_codes == ["K35.890"]
 
 
 @pytest.mark.parametrize(("confidence", "used"), [(0.9, ["J18.9"]), (0.2, [])])
@@ -162,7 +142,7 @@ def test_low_confidence_code_waits_for_staff(fake_llm, monkeypatch, confidence, 
     suggestion = IcdSuggestion(
         code="J18.9", description="Pneumonia", confidence=confidence, evidence=Evidence(quote="x")
     )
-    monkeypatch.setattr(pipeline.icd, "suggest_icd", lambda extraction: (suggestion, None))
+    monkeypatch.setattr(pipeline.icd, "suggest_icd", lambda extraction, claim_id: (suggestion, None))
     claim = run_checks([("a.txt", b"DISCHARGE SUMMARY")], FORM)
     assert claim.facts.icd_codes == used
     assert claim.icd is suggestion

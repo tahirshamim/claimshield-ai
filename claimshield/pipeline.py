@@ -1,15 +1,13 @@
 """Run one claim end to end: read, mask, classify, extract, code, check the policy, score risk."""
 
-import csv
 import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 
-from claimshield import audit, icd, llm, risk
+from claimshield import audit, db, icd, llm, risk
 from claimshield.classify import classify_by_heading, classify_documents, suggest_category
-from claimshield.config import DATA_DIR
 from claimshield.extract import (
     extract_claim, parse_age, parse_amount, parse_date, parse_gender,
 )
@@ -20,7 +18,6 @@ from claimshield.schemas import (
     ClaimExtraction, ClaimFacts, DocType, Fact, IcdSuggestion, PolicyResult, RiskResult,
 )
 
-HISTORY_PATH = DATA_DIR / "claims_history.csv"
 ICD_IN_TEXT = re.compile(
     r"\bICD(?:[- ]?10)?(?:[- ]?CM)?\b[^\n]{0,20}?\b([A-TV-Z]\d[0-9A-Z](?:\.[0-9A-Z]{1,4})?)\b"
 )
@@ -59,14 +56,15 @@ class ClaimResult:
 
 def prior_approved_total(patient_ref: str, year: int) -> float:
     """Sum of this patient's paid claims in the year."""
-    if not patient_ref.strip() or not HISTORY_PATH.exists():
+    if not patient_ref.strip():
         return 0.0
-    with HISTORY_PATH.open(encoding="utf-8", newline="") as file:
-        return sum(
-            float(row["amount"]) for row in csv.DictReader(file)
-            if row["patient_ref"].casefold() == patient_ref.strip().casefold()
-            and row["status"] == "paid" and row["admission_date"].startswith(str(year))
-        )
+    with db.connect() as conn:
+        row = conn.execute(
+            "SELECT TOTAL(billed_amount) FROM claims WHERE patient_ref = ? COLLATE NOCASE"
+            " AND status = 'paid' AND substr(admission_date, 1, 4) = ?",
+            (patient_ref.strip(), str(year)),
+        ).fetchone()
+    return row[0]
 
 
 def find_icd_codes(texts: list[str]) -> list[str]:
@@ -119,7 +117,8 @@ def build_facts(
 
 
 def run_checks(
-    files: list[tuple[str, bytes]], form: ClaimForm, on_step: Callable[[str], None] = lambda _: None
+    files: list[tuple[str, bytes]], form: ClaimForm,
+    on_step: Callable[[str], None] = lambda _: None, claim_id: int | None = None,
 ) -> ClaimResult:
     """Raises IngestError only if no file could be read. LLM failures are reported in `errors`."""
     warnings: list[str] = []
@@ -129,7 +128,7 @@ def run_checks(
     documents: dict[str, Document] = {}
     for name, data in files:
         try:
-            doc = ingest(name, data)
+            doc = ingest(name, data, claim_id)
         except IngestError as error:
             warnings.append(str(error))
             continue
@@ -152,19 +151,19 @@ def run_checks(
     details_available = bool(readable)
     if readable:
         try:
-            doc_types |= classify_documents(readable)
+            doc_types |= classify_documents(readable, claim_id)
         except llm.LLMError as error:
             errors.append(f"Document types were detected from headings only. {error}")
 
         on_step("Extracting claim details with evidence")
         try:
-            extraction = extract_claim(readable)
+            extraction = extract_claim(readable, claim_id)
         except llm.LLMError as error:
             errors.append(f"Claim details could not be extracted. {error}")
             details_available = False
 
     on_step("Finding the ICD-10 code")
-    suggestion, problem = icd.suggest_icd(extraction)
+    suggestion, problem = icd.suggest_icd(extraction, claim_id)
     if problem:
         errors.append(f"The ICD-10 code is only a text match. {problem}")
     if form.icd_code.strip() and not icd.lookup(form.icd_code):
@@ -178,7 +177,9 @@ def run_checks(
     policy = load_policy()
     if facts.procedures and find_category(facts, policy) is None:
         try:
-            facts.suggested_category = suggest_category(facts.procedures, facts.diagnoses, policy)
+            facts.suggested_category = suggest_category(
+                facts.procedures, facts.diagnoses, policy, claim_id
+            )
         except llm.LLMError as error:
             errors.append(f"The procedure could not be matched by AI. {error}")
     result = check_claim(facts, policy)
@@ -188,7 +189,7 @@ def run_checks(
     )
 
 
-def confirm_icd(claim: ClaimResult, code: str, actor: str = "staff") -> None:
+def confirm_icd(claim: ClaimResult, code: str, actor: str = "staff", claim_id: int | None = None) -> None:
     """Staff accept or change the code. Policy and risk are checked again, and it is logged."""
     code = icd.normalize_code(code)
     if not icd.is_billable(code):
@@ -200,5 +201,5 @@ def confirm_icd(claim: ClaimResult, code: str, actor: str = "staff") -> None:
     claim.risk = risk.score(claim.policy)
     audit.log_event(
         "icd_confirm" if code == suggested else "icd_override", actor=actor,
-        output_json=json.dumps({"suggested": suggested, "confirmed": code}),
+        claim_id=claim_id, output_json=json.dumps({"suggested": suggested, "confirmed": code}),
     )

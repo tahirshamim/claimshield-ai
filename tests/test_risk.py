@@ -1,6 +1,6 @@
 import pytest
 
-from claimshield import risk
+from claimshield import db, risk
 from claimshield.schemas import Finding, PolicyResult
 
 
@@ -36,12 +36,14 @@ def test_passed_findings_add_nothing():
     assert risk.score(passed).score == 0
 
 
-def test_past_rejections(tmp_path, monkeypatch):
-    path = tmp_path / "history.csv"
-    path.write_text(
-        "procedure,status,rejection_reason\ndka,paid,\ndka,rejected,late_submission\n"
-        "dialysis,rejected,missing_document\n", encoding="utf-8",
-    )
-    monkeypatch.setattr(risk, "HISTORY_PATH", path)
+def test_past_rejections():
+    with db.connect() as conn:
+        conn.executemany(
+            "INSERT INTO claims (category, status, rejection_reason, approved_by, approved_at)"
+            " VALUES (?,?,?,'x','2026-01-02')",
+            [("dka", "paid", None), ("dka", "rejected", "late_submission"),
+             ("dialysis", "rejected", "missing_document")],
+        )
+        conn.execute("INSERT INTO claims (category, status) VALUES ('dka', 'checked')")
     assert risk.past_rejections("dka") == (1, 2, "Late submission (>15 days after discharge)")
     assert risk.past_rejections(None) == (0, 0, None)

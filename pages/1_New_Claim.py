@@ -3,9 +3,10 @@ from datetime import date
 import streamlit as st
 
 from claimshield.ingest import SUPPORTED_TYPES, IngestError
-from claimshield.pipeline import ClaimForm, run_checks
+from claimshield.pipeline import ClaimForm
 from claimshield.samples import list_samples
 from claimshield.ui import page_header
+from claimshield.workflow import check_new_claim
 
 UPLOAD = "Upload my own files"
 DETECT, PLANNED, EMERGENCY = "Detect from documents", "Planned", "Emergency"
@@ -68,7 +69,7 @@ if submitted:
     )
     with st.status("Checking the claim", expanded=True) as status:
         try:
-            st.session_state["claim"] = run_checks(files, form, on_step=st.write)
+            st.session_state["claim_id"] = check_new_claim(files, form, on_step=st.write)
         except IngestError as error:
             status.update(label="The documents could not be read", state="error")
             st.error(str(error))

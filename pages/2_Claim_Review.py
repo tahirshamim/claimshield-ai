@@ -2,10 +2,10 @@ import streamlit as st
 
 from claimshield import icd
 from claimshield.extract import iter_facts
-from claimshield.pipeline import confirm_icd
 from claimshield.policy import doc_label
 from claimshield.risk import past_rejections
 from claimshield.ui import highlight_html, page_header, plain
+from claimshield.workflow import confirm_code, get_row, load_claim
 
 RISK_COLORS = {"Low": "green", "Medium": "orange", "High": "red"}
 
@@ -15,13 +15,16 @@ def field_label(name: str) -> str:
 
 
 page_header("Claim Review")
-claim = st.session_state.get("claim")
+claim_id = st.session_state.get("claim_id")
+claim = load_claim(claim_id) if claim_id else None
 if claim is None:
-    st.info("No claim has been checked yet.")
+    st.info("No claim is open.")
     if st.button("Start a new claim", type="primary"):
         st.switch_page("pages/1_New_Claim.py")
     st.stop()
 
+row = get_row(claim_id)
+st.markdown(f"**Claim {row['claim_no']}** · {row['status'].capitalize()}")
 for error in claim.errors:
     st.error(error, icon=":material/cloud_off:")
 for warning in claim.warnings:
@@ -93,7 +96,7 @@ with st.container(border=True):
         typed = st.text_input("Or type another code", placeholder="e.g. K35.80")
         if st.form_submit_button("Confirm code") and (typed.strip() or picked):
             try:
-                confirm_icd(claim, typed.strip() or picked)
+                confirm_code(claim_id, typed.strip() or picked)
                 st.rerun()
             except ValueError as error:
                 st.error(str(error))
