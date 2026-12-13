@@ -21,7 +21,6 @@ venv/
 *.db-shm
 
 # Editor / OS
-.claude/settings.local.json
 .idea/
 .DS_Store
 Thumbs.db
