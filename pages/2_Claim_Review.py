@@ -1,8 +1,18 @@
 import streamlit as st
 
+from claimshield import icd
 from claimshield.extract import iter_facts
+from claimshield.pipeline import confirm_icd
 from claimshield.policy import doc_label
-from claimshield.ui import page_header, plain
+from claimshield.risk import past_rejections
+from claimshield.ui import highlight_html, page_header, plain
+
+RISK_COLORS = {"Low": "green", "Medium": "orange", "High": "red"}
+
+
+def field_label(name: str) -> str:
+    return name.replace("_", " ").replace("pkr", "(PKR)").capitalize()
+
 
 page_header("Claim Review")
 claim = st.session_state.get("claim")
@@ -17,24 +27,80 @@ for error in claim.errors:
 for warning in claim.warnings:
     st.warning(warning)
 
-result = claim.policy
+# Result and risk
+result, risk = claim.policy, claim.risk
 (st.success if result.ready else st.error)(f"**{result.summary}**")
-stay = claim.facts.length_of_stay
-amount = claim.facts.billed_amount
 category = result.category_label or ("Not covered" if result.complete else "Unknown")
+with st.container(border=True):
+    left, right = st.columns([1, 3], vertical_alignment="center")
+    left.caption("Rejection risk")
+    if result.complete:
+        left.badge(f"{risk.level} risk", color=RISK_COLORS[risk.level])
+        right.markdown(f"**Main reason:** {plain(risk.top_reason)}")
+        rejected, total, common = past_rejections(result.category)
+        if rejected:
+            right.caption(
+                f"Synthetic history: {rejected} of {total} past {plain(category)} claims were "
+                f"rejected, most often for: {plain(common).lower()}."
+            )
+    else:
+        left.badge("Unknown", color="gray")
+        right.markdown("The risk cannot be scored until the claim details are read.")
+
 st.markdown(f"**Category:** {plain(category)}")
+stay, amount = claim.facts.length_of_stay, claim.facts.billed_amount
 columns = st.columns(3)
 columns[0].metric("Stay", "Unknown" if stay is None else f"{stay} days")
 columns[1].metric("Billed (PKR)", "Unknown" if amount is None else f"{amount:,.0f}")
 columns[2].metric("Checks failed", len(result.failed))
+
+# ICD-10 code
+with st.container(border=True):
+    st.subheader("ICD-10 code")
+    current = claim.facts.icd_codes[0] if claim.facts.icd_codes else None
+    suggestion = claim.icd
+    if current:
+        state = "Confirmed by staff" if claim.icd_confirmed else (
+            "AI suggestion" if suggestion and current == suggestion.code else "Written in the claim"
+        )
+        st.markdown(f"**{current}** · {plain(icd.lookup(current))}")
+        st.caption(state)
+    else:
+        st.write("No code was found.")
+    if suggestion:
+        if current != suggestion.code:
+            st.info(f"AI suggests **{suggestion.code}** · {plain(suggestion.description)}")
+        st.progress(suggestion.confidence, f"AI confidence {suggestion.confidence:.0%}")
+        st.caption(f"Why: {plain(suggestion.rationale)}")
+        source = claim.documents.get(suggestion.evidence.doc_id)
+        if source:
+            st.caption(f"Evidence from {plain(source.filename)}")
+            st.html(highlight_html(suggestion.evidence.quote, [suggestion.evidence.quote]))
+        else:
+            st.caption("The evidence quote was not found in the documents. Please check the code.")
+
+    options = dict.fromkeys(claim.facts.icd_codes)
+    if suggestion:
+        options |= dict.fromkeys([suggestion.code, *(c for c, _ in suggestion.alternatives)])
+    with st.form("icd_form", border=False):
+        picked = st.selectbox(
+            "Choose the code", list(options), format_func=lambda c: f"{c} · {icd.lookup(c)}",
+            index=0 if options else None, placeholder="No suggestions",
+        )
+        typed = st.text_input("Or type another code", placeholder="e.g. K35.80")
+        if st.form_submit_button("Confirm code") and (typed.strip() or picked):
+            try:
+                confirm_icd(claim, typed.strip() or picked)
+                st.rerun()
+            except ValueError as error:
+                st.error(str(error))
 
 checklist, details, documents = st.tabs(["Policy checklist", "Extracted details", "Documents"])
 
 with checklist:
     st.caption("These checks are fixed rules from the panel policy. AI does not decide them.")
     order = {"high": 0, "medium": 1, "low": 2}
-    failed = sorted(result.failed, key=lambda f: order[f.severity])
-    for finding in failed:
+    for finding in sorted(result.failed, key=lambda f: order[f.severity]):
         icon = "⚠️" if finding.severity == "low" else "❌"
         with st.container(border=True):
             st.markdown(f"{icon} **{finding.rule_id}** · {plain(finding.message)}")
@@ -45,14 +111,19 @@ with checklist:
         st.markdown(f"{'✅' if finding.checked else '➖'} **{finding.rule_id}** · {plain(finding.message)}")
     st.caption("➖ means the check could not run because information is missing.")
 
+facts = [(name, fact) for name, fact in iter_facts(claim.extraction)]
+
 with details:
-    st.caption("AI suggestion. Only facts whose quote was found in a document are used in the checks.")
+    st.caption(
+        "AI suggestion. Dates, amounts, age and approval numbers are used in the checks only if "
+        "their quote was found in a document."
+    )
     rows = []
-    for name, fact in iter_facts(claim.extraction):
+    for name, fact in facts:
         evidence = fact.evidence
         source = claim.documents.get(evidence.doc_id) if evidence else None
         rows.append({
-            "Field": name.replace("_", " ").replace("pkr", "(PKR)").capitalize(),
+            "Field": field_label(name),
             "Value": fact.value or "Not found",
             "Verified": "" if not fact.value else "✅" if evidence and evidence.verified else "⚠️ No",
             "Evidence": evidence.quote if evidence else "",
@@ -61,8 +132,11 @@ with details:
     st.dataframe(rows, hide_index=True, width="stretch")
 
 with documents:
+    main_doc = claim.icd.evidence.doc_id if claim.icd else None
+    ids = list(claim.documents)
     doc_id = st.selectbox(
-        "Document", list(claim.documents), format_func=lambda d: claim.documents[d].filename
+        "Document", ids, index=ids.index(main_doc) if main_doc in ids else 0,
+        format_func=lambda d: claim.documents[d].filename,
     )
     document = claim.documents[doc_id]
     methods = {
@@ -71,8 +145,16 @@ with documents:
     }
     types = ", ".join(sorted(doc_label(t.value) for t in claim.doc_types[doc_id]))
     st.caption(f"Detected as: {types}. Read with: {methods[document.ocr_method]}.")
-    masked = st.toggle("Hide personal data", value=True, help="AI only receives the hidden version.")
-    st.code(
-        claim.masked_texts[doc_id] if masked else document.text,
-        language=None, line_numbers=True, wrap_lines=True,
-    )
+
+    quotes: dict[str, list[str]] = {}
+    for name, fact in facts:
+        if fact.evidence and fact.evidence.verified and fact.evidence.doc_id == doc_id:
+            quotes.setdefault(field_label(name), []).append(fact.evidence.quote)
+    everything, nothing = "All evidence", "Nothing"
+    shown = st.selectbox("Highlight", [everything, *quotes, nothing])
+    marked = [q for group in quotes.values() for q in group] if shown == everything else quotes.get(shown, [])
+    hide = st.toggle("Hide personal data", value=True, help="AI only receives the hidden version.")
+    if hide:
+        st.html(highlight_html(claim.masked_texts[doc_id], marked))
+    else:
+        st.html(highlight_html(document.text, [claim.masker.unmask(q) for q in marked]))

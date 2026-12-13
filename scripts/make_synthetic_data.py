@@ -143,7 +143,7 @@ Platelets            310 x10^9/L""",
         },
     },
     "C_knee_no_preapproval": {
-        "title": "C. Planned knee replacement, no pre-approval (scanned)",
+        "title": "C. Planned knee replacement, no pre-approval or implant invoice (scanned)",
         "scanned": ["operative_note"],
         "form": {
             "patient_ref": "PT-1058", "panel": "Corporate Panel", "submission_date": "2026-11-20",
@@ -195,12 +195,6 @@ Date: 2026-10-21
 
 FINDINGS: Marked loss of medial joint space, osteophytes and subchondral sclerosis.
 IMPRESSION: Severe osteoarthritis, Kellgren-Lawrence grade 4.""",
-            "implant_invoice": f"""IMPLANT INVOICE
-Supplier: Demo Ortho Supplies (fictional)    Invoice No: IMP-0912
-Date: 2026-11-10
-{TARIQ}
-
-Cemented total knee system, right, size 5       PKR 245,000""",
         },
     },
     "E_dka_ready": {

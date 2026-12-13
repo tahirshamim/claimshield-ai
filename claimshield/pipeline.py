@@ -1,12 +1,13 @@
-"""Run one claim end to end: read files, mask, classify, extract, check the policy."""
+"""Run one claim end to end: read, mask, classify, extract, code, check the policy, score risk."""
 
 import csv
+import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 
-from claimshield import llm
+from claimshield import audit, icd, llm, risk
 from claimshield.classify import classify_by_heading, classify_documents, suggest_category
 from claimshield.config import DATA_DIR
 from claimshield.extract import (
@@ -15,7 +16,9 @@ from claimshield.extract import (
 from claimshield.ingest import Document, IngestError, ingest
 from claimshield.policy import check_claim, find_category, load_policy
 from claimshield.privacy import Masker
-from claimshield.schemas import ClaimExtraction, ClaimFacts, DocType, Fact, PolicyResult
+from claimshield.schemas import (
+    ClaimExtraction, ClaimFacts, DocType, Fact, IcdSuggestion, PolicyResult, RiskResult,
+)
 
 HISTORY_PATH = DATA_DIR / "claims_history.csv"
 ICD_IN_TEXT = re.compile(
@@ -46,6 +49,10 @@ class ClaimResult:
     extraction: ClaimExtraction
     facts: ClaimFacts
     policy: PolicyResult
+    risk: RiskResult
+    masker: Masker  # holds the original names and numbers; local use only
+    icd: IcdSuggestion | None = None
+    icd_confirmed: bool = False
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
 
@@ -63,8 +70,9 @@ def prior_approved_total(patient_ref: str, year: int) -> float:
 
 
 def find_icd_codes(texts: list[str]) -> list[str]:
-    """ICD-10 codes that are written next to the word ICD in the documents."""
-    return list(dict.fromkeys(code for text in texts for code in ICD_IN_TEXT.findall(text)))
+    """Official ICD-10 codes that are written next to the word ICD in the documents."""
+    found = dict.fromkeys(code for text in texts for code in ICD_IN_TEXT.findall(text))
+    return [code for code in found if icd.lookup(code)]
 
 
 def _verified(fact: Fact) -> str | None:
@@ -85,7 +93,7 @@ def build_facts(
     amount = form.billed_amount
     if not amount:
         amount = parse_amount(_verified(extraction.billed_amount_pkr))
-    icd_code = form.icd_code.strip().upper()
+    typed_code = icd.normalize_code(form.icd_code)
     return ClaimFacts(
         doc_types=set().union(*doc_types.values()),
         submission_date=form.submission_date,
@@ -98,7 +106,7 @@ def build_facts(
         sessions=form.sessions,
         patient_age=parse_age(_verified(extraction.patient_age)),
         patient_gender=parse_gender(_verified(extraction.patient_gender)),
-        icd_codes=[icd_code] if icd_code else find_icd_codes(texts),
+        icd_codes=[typed_code] if icd.lookup(typed_code) else find_icd_codes(texts),
         diagnoses=extraction.diagnoses,
         procedures=extraction.procedures,
         stay_justification=extraction.stay_justification,
@@ -131,7 +139,8 @@ def run_checks(
         raise IngestError(" ".join(warnings) or "Add at least one document.")
 
     on_step("Masking personal data")
-    masked = dict(zip(documents, Masker().mask_all([d.text for d in documents.values()])))
+    masker = Masker()
+    masked = dict(zip(documents, masker.mask_all([d.text for d in documents.values()])))
     readable = {doc_id: text for doc_id, text in masked.items() if text}
 
     on_step("Detecting document types")
@@ -154,8 +163,17 @@ def run_checks(
             errors.append(f"Claim details could not be extracted. {error}")
             details_available = False
 
+    on_step("Finding the ICD-10 code")
+    suggestion, problem = icd.suggest_icd(extraction)
+    if problem:
+        errors.append(f"The ICD-10 code is only a text match. {problem}")
+    if form.icd_code.strip() and not icd.lookup(form.icd_code):
+        warnings.append(f"{form.icd_code} is not in the ICD-10-CM FY2027 list, so it was not used.")
+
     on_step("Checking the panel policy")
     facts = build_facts(form, extraction, doc_types, masked)
+    if not facts.icd_codes and suggestion:
+        facts.icd_codes = [suggestion.code]
     facts.details_available = details_available
     policy = load_policy()
     if facts.procedures and find_category(facts, policy) is None:
@@ -163,7 +181,24 @@ def run_checks(
             facts.suggested_category = suggest_category(facts.procedures, facts.diagnoses, policy)
         except llm.LLMError as error:
             errors.append(f"The procedure could not be matched by AI. {error}")
+    result = check_claim(facts, policy)
     return ClaimResult(
-        form, documents, masked, doc_types, extraction, facts, check_claim(facts, policy),
-        warnings, errors,
+        form, documents, masked, doc_types, extraction, facts, result, risk.score(result, policy),
+        masker, suggestion, warnings=warnings, errors=errors,
+    )
+
+
+def confirm_icd(claim: ClaimResult, code: str, actor: str = "staff") -> None:
+    """Staff accept or change the code. Policy and risk are checked again, and it is logged."""
+    code = icd.normalize_code(code)
+    if not icd.is_billable(code):
+        raise ValueError(f"{code} is not a billable ICD-10-CM FY2027 main diagnosis code.")
+    suggested = claim.icd.code if claim.icd else None
+    claim.facts.icd_codes = [code]
+    claim.icd_confirmed = True
+    claim.policy = check_claim(claim.facts)
+    claim.risk = risk.score(claim.policy)
+    audit.log_event(
+        "icd_confirm" if code == suggested else "icd_override", actor=actor,
+        output_json=json.dumps({"suggested": suggested, "confirmed": code}),
     )

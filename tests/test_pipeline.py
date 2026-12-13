@@ -4,7 +4,7 @@ from datetime import date
 import pytest
 from streamlit.testing.v1 import AppTest
 
-from claimshield import llm, pipeline
+from claimshield import db, llm, pipeline
 from claimshield.config import ROOT
 from claimshield.ingest import IngestError
 from claimshield.pipeline import ClaimForm, find_icd_codes, prior_approved_total, run_checks
@@ -116,3 +116,41 @@ def test_run_without_files_shows_message():
     app.button[0].click().run()
     assert not app.exception
     assert "Add at least one document" in app.error[0].value
+
+
+def test_confirming_a_code_rechecks_the_claim_and_is_logged(fake_llm):
+    claim = run_checks(list_samples()[PACK_A].files(), FORM)
+    assert claim.risk.level == "Low"
+    pipeline.confirm_icd(claim, "J18.9")
+    assert claim.icd_confirmed
+    assert [f.rule_id for f in claim.policy.failed] == ["R11"]
+    assert claim.risk.level == "Medium"
+    with db.connect() as conn:
+        row = conn.execute("SELECT * FROM audit_log WHERE action = 'icd_override'").fetchone()
+    assert json.loads(row["output_json"])["confirmed"] == "J18.9"
+
+
+@pytest.mark.parametrize("code", ["Z99.99", "J18", ""])
+def test_unknown_or_unbillable_codes_cannot_be_confirmed(fake_llm, code):
+    claim = run_checks(list_samples()[PACK_A].files(), FORM)
+    with pytest.raises(ValueError):
+        pipeline.confirm_icd(claim, code)
+    assert not claim.icd_confirmed
+
+
+def test_code_outside_the_official_list_is_ignored_with_a_warning(fake_llm):
+    form = ClaimForm(submission_date=date(2026, 11, 12), emergency=True, icd_code="K99.99")
+    claim = run_checks(list_samples()[PACK_A].files(), form)
+    assert claim.facts.icd_codes == ["K35.80"]
+    assert any("K99.99" in w for w in claim.warnings)
+
+
+def test_review_page_confirms_a_typed_code(fake_llm):
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=60).run()
+    app.session_state["claim"] = run_checks(list_samples()[PACK_A].files(), FORM)
+    app.switch_page("pages/2_Claim_Review.py").run()
+    assert not app.exception
+    app.text_input[0].set_value("K35.890")
+    app.button[0].click().run()
+    assert not app.exception
+    assert app.session_state["claim"].facts.icd_codes == ["K35.890"]
