@@ -2,10 +2,12 @@ import streamlit as st
 
 from claimshield import icd
 from claimshield.extract import iter_facts
-from claimshield.policy import doc_label
+from claimshield.policy import doc_label, load_policy
 from claimshield.risk import past_rejections
 from claimshield.ui import highlight_html, page_header, plain
-from claimshield.workflow import confirm_code, get_row, load_claim
+from claimshield.workflow import (
+    WorkflowError, approve_and_submit, confirm_code, get_row, load_claim, mark_paid, mark_rejected,
+)
 
 RISK_COLORS = {"Low": "green", "Medium": "orange", "High": "red"}
 
@@ -85,21 +87,72 @@ with st.container(border=True):
         else:
             st.caption("The evidence quote was not found in the documents. Please check the code.")
 
+    editable = row["status"] == "checked"
     options = dict.fromkeys(claim.facts.icd_codes)
     if suggestion:
         options |= dict.fromkeys([suggestion.code, *(c for c, _ in suggestion.alternatives)])
     with st.form("icd_form", border=False):
         picked = st.selectbox(
             "Choose the code", list(options), format_func=lambda c: f"{c} · {icd.lookup(c)}",
-            index=0 if options else None, placeholder="No suggestions",
+            index=0 if options else None, placeholder="No suggestions", disabled=not editable,
         )
-        typed = st.text_input("Or type another code", placeholder="e.g. K35.80")
-        if st.form_submit_button("Confirm code") and (typed.strip() or picked):
+        typed = st.text_input("Or type another code", placeholder="e.g. K35.80", disabled=not editable)
+        if st.form_submit_button("Confirm code", disabled=not editable) and (typed.strip() or picked):
             try:
                 confirm_code(claim_id, typed.strip() or picked)
                 st.rerun()
             except ValueError as error:
                 st.error(str(error))
+
+# Staff approval and what happened next
+reasons = load_policy()["rejection_reasons"]
+
+
+def step(action, *args) -> None:
+    """Run a status change from a button and show why it was refused, if it was."""
+    try:
+        action(*args)
+    except WorkflowError as error:
+        st.session_state["step_error"] = str(error)
+
+
+with st.container(border=True):
+    st.subheader("Staff approval")
+    if problem := st.session_state.pop("step_error", None):
+        st.error(problem)
+    if row["status"] == "checked":
+        st.write("AI only suggests. A staff member must review the claim before it is submitted.")
+        name = st.text_input("Your name", key=f"approver_{claim_id}", help="Saved in the audit log.")
+        reviewed = st.checkbox("I have reviewed the AI findings", key=f"reviewed_{claim_id}")
+        accept = result.ready or st.checkbox(
+            "Some checks failed. I still want to submit this claim", key=f"accept_{claim_id}"
+        )
+        st.button(
+            "Approve and submit", type="primary", key="approve",
+            disabled=not (name.strip() and reviewed and accept),
+            on_click=step, args=(approve_and_submit, claim_id, name, reviewed, accept),
+        )
+        if not (name.strip() and reviewed and accept):
+            st.caption("Enter your name, press Enter, and tick the box to unlock the button.")
+    else:
+        when = (row["approved_at"] or "")[:16].replace("T", " ")
+        st.markdown(f"Approved and submitted by **{plain(row['approved_by'])}** on {when} UTC")
+    if row["status"] == "submitted":
+        st.write("What did the panel decide? ClaimShield does not contact the insurer.")
+        st.button("Mark as paid", key="paid", on_click=step, args=(mark_paid, claim_id))
+        reason = st.selectbox(
+            "Rejection reason", list(reasons), index=None, key=f"reason_{claim_id}",
+            format_func=lambda key: reasons[key]["label"], placeholder="Choose a reason",
+        )
+        note = st.text_input("Panel's words (optional)", key=f"note_{claim_id}")
+        st.button(
+            "Mark as rejected", key="rejected", disabled=reason is None,
+            on_click=step, args=(mark_rejected, claim_id, reason, note),
+        )
+    elif row["status"] in ("rejected", "appealed"):
+        st.error(f"**Rejected by the panel:** {plain(reasons[row['rejection_reason']]['label'])}")
+        if row["rejection_note"]:
+            st.caption(f"Panel's words: {plain(row['rejection_note'])}")
 
 checklist, details, documents = st.tabs(["Policy checklist", "Extracted details", "Documents"])
 
