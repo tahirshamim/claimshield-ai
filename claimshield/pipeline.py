@@ -1,0 +1,166 @@
+"""Run one claim end to end: read files, mask, classify, extract, check the policy."""
+
+import csv
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date
+
+from claimshield import llm
+from claimshield.classify import classify_by_heading, classify_documents, suggest_category
+from claimshield.config import DATA_DIR
+from claimshield.extract import (
+    extract_claim, parse_age, parse_amount, parse_date, parse_gender,
+)
+from claimshield.ingest import Document, IngestError, ingest
+from claimshield.policy import check_claim, find_category, load_policy
+from claimshield.privacy import Masker
+from claimshield.schemas import ClaimExtraction, ClaimFacts, DocType, Fact, PolicyResult
+
+HISTORY_PATH = DATA_DIR / "claims_history.csv"
+ICD_IN_TEXT = re.compile(
+    r"\bICD(?:[- ]?10)?(?:[- ]?CM)?\b[^\n]{0,20}?\b([A-TV-Z]\d[0-9A-Z](?:\.[0-9A-Z]{1,4})?)\b"
+)
+
+
+@dataclass
+class ClaimForm:
+    """Values staff enter. Empty ones are filled from verified facts in the documents."""
+
+    submission_date: date
+    panel: str = ""
+    patient_ref: str = ""
+    emergency: bool | None = None  # None = detect from the documents
+    billed_amount: float | None = None
+    pre_approval_number: str = ""
+    icd_code: str = ""
+    sessions: int = 1
+
+
+@dataclass
+class ClaimResult:
+    form: ClaimForm
+    documents: dict[str, Document]
+    masked_texts: dict[str, str]
+    doc_types: dict[str, set[DocType]]
+    extraction: ClaimExtraction
+    facts: ClaimFacts
+    policy: PolicyResult
+    warnings: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)
+
+
+def prior_approved_total(patient_ref: str, year: int) -> float:
+    """Sum of this patient's paid claims in the year."""
+    if not patient_ref.strip() or not HISTORY_PATH.exists():
+        return 0.0
+    with HISTORY_PATH.open(encoding="utf-8", newline="") as file:
+        return sum(
+            float(row["amount"]) for row in csv.DictReader(file)
+            if row["patient_ref"].casefold() == patient_ref.strip().casefold()
+            and row["status"] == "paid" and row["admission_date"].startswith(str(year))
+        )
+
+
+def find_icd_codes(texts: list[str]) -> list[str]:
+    """ICD-10 codes that are written next to the word ICD in the documents."""
+    return list(dict.fromkeys(code for text in texts for code in ICD_IN_TEXT.findall(text)))
+
+
+def _verified(fact: Fact) -> str | None:
+    """Only facts whose quote was found in a document may decide a policy check."""
+    return fact.value if fact.evidence and fact.evidence.verified else None
+
+
+def build_facts(
+    form: ClaimForm, extraction: ClaimExtraction, doc_types: dict[str, set[DocType]],
+    masked_texts: dict[str, str],
+) -> ClaimFacts:
+    texts = list(masked_texts.values())
+    emergency = form.emergency
+    if emergency is None:
+        emergency = _verified(extraction.procedure_planned_or_emergency) == "emergency"
+    admission = parse_date(_verified(extraction.admission_date))
+    discharge = parse_date(_verified(extraction.discharge_date))
+    amount = form.billed_amount
+    if not amount:
+        amount = parse_amount(_verified(extraction.billed_amount_pkr))
+    icd_code = form.icd_code.strip().upper()
+    return ClaimFacts(
+        doc_types=set().union(*doc_types.values()),
+        submission_date=form.submission_date,
+        admission_date=admission,
+        discharge_date=discharge,
+        emergency=emergency,
+        pre_approval_number=form.pre_approval_number.strip()
+        or _verified(extraction.pre_approval_number),
+        billed_amount=amount,
+        sessions=form.sessions,
+        patient_age=parse_age(_verified(extraction.patient_age)),
+        patient_gender=parse_gender(_verified(extraction.patient_gender)),
+        icd_codes=[icd_code] if icd_code else find_icd_codes(texts),
+        diagnoses=extraction.diagnoses,
+        procedures=extraction.procedures,
+        stay_justification=extraction.stay_justification,
+        referenced_reports=extraction.referenced_reports,
+        prior_approved_total=prior_approved_total(
+            form.patient_ref, (admission or discharge or form.submission_date).year
+        ),
+        source_text="\n".join(texts),
+    )
+
+
+def run_checks(
+    files: list[tuple[str, bytes]], form: ClaimForm, on_step: Callable[[str], None] = lambda _: None
+) -> ClaimResult:
+    """Raises IngestError only if no file could be read. LLM failures are reported in `errors`."""
+    warnings: list[str] = []
+    errors: list[str] = []
+
+    on_step("Reading documents")
+    documents: dict[str, Document] = {}
+    for name, data in files:
+        try:
+            doc = ingest(name, data)
+        except IngestError as error:
+            warnings.append(str(error))
+            continue
+        documents[f"D{len(documents) + 1}"] = doc
+        warnings += [f"{name}: {text}" for text in doc.warnings]
+    if not documents:
+        raise IngestError(" ".join(warnings) or "Add at least one document.")
+
+    on_step("Masking personal data")
+    masked = dict(zip(documents, Masker().mask_all([d.text for d in documents.values()])))
+    readable = {doc_id: text for doc_id, text in masked.items() if text}
+
+    on_step("Detecting document types")
+    doc_types = {
+        doc_id: classify_by_heading(masked[doc_id], doc.filename)
+        for doc_id, doc in documents.items()
+    }
+    extraction = ClaimExtraction()
+    if readable:
+        try:
+            doc_types |= classify_documents(readable)
+        except llm.LLMError as error:
+            errors.append(f"Document types were detected from headings only. {error}")
+
+        on_step("Extracting claim details with evidence")
+        try:
+            extraction = extract_claim(readable)
+        except llm.LLMError as error:
+            errors.append(f"Claim details could not be extracted. {error}")
+
+    on_step("Checking the panel policy")
+    facts = build_facts(form, extraction, doc_types, masked)
+    policy = load_policy()
+    if facts.procedures and find_category(facts, policy) is None:
+        try:
+            facts.suggested_category = suggest_category(facts.procedures, facts.diagnoses, policy)
+        except llm.LLMError as error:
+            errors.append(f"The procedure could not be matched by AI. {error}")
+    return ClaimResult(
+        form, documents, masked, doc_types, extraction, facts, check_claim(facts, policy),
+        warnings, errors,
+    )

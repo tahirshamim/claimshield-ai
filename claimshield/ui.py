@@ -1,5 +1,7 @@
 """Small UI helpers shared by every Streamlit page."""
 
+import re
+
 import streamlit as st
 
 SAFETY_BANNER = "Synthetic/anonymized data only, not medical advice"
@@ -13,3 +15,8 @@ def page_header(title: str) -> None:
     """
     st.warning(SAFETY_BANNER, icon=":material/warning:")
     st.title(title)
+
+
+def plain(text: str | None) -> str:
+    """Escape document text so it is shown literally, not as Markdown, math or HTML."""
+    return re.sub(r"([\\`*_{}\[\]()#+\-.!|~$<>:])", r"\\\1", " ".join((text or "").split()))
