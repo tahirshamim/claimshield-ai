@@ -12,8 +12,7 @@ UPLOAD = "Upload my own files"
 DETECT, PLANNED, EMERGENCY = "Detect from documents", "Planned", "Emergency"
 PANELS = ["Sehat Card", "Corporate Panel"]
 
-page_header("New Claim")
-st.write("Add the claim documents and check them against the panel policy before you submit.")
+page_header("New Claim", "Add the documents and check them against the panel policy.")
 st.caption(
     "This is a shared demo: checked claims are saved and other visitors can open them. "
     "Never upload a real patient's documents."
@@ -58,7 +57,7 @@ with st.form(f"claim_{choice}"):
             help="Used to add up this patient's approved claims for the annual limit.",
         )
         sessions = st.number_input("Dialysis sessions", 1, 31, 1, key=f"sessions_{choice}")
-    submitted = st.form_submit_button("Run checks", type="primary")
+    submitted = st.form_submit_button("Run checks", type="primary", icon=":material/play_arrow:")
 
 if submitted:
     files = sample.files() if sample else [(f.name, f.getvalue()) for f in uploads]

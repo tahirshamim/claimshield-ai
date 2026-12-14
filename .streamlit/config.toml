@@ -2,9 +2,23 @@
 base = "light"
 primaryColor = "#0F766E"
 backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F1F7F7"
-textColor = "#12303A"
-font = "sans serif"
+secondaryBackgroundColor = "#F5F8F8"
+textColor = "#0F2A33"
+borderColor = "#E1E9EA"
+showWidgetBorder = true
+baseRadius = "10px"
+buttonRadius = "10px"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFontSizes = ["1.75rem", "1.35rem", "1.1rem"]
+headingFontWeights = [700, 600, 600]
+metricValueFontSize = "1.6rem"
+
+[theme.sidebar]
+backgroundColor = "#F5F8F8"
+secondaryBackgroundColor = "#E3EFEE"
+
+[client]
+toolbarMode = "minimal"
 
 [server]
 maxUploadSize = 25

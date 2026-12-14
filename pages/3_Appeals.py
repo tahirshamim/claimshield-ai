@@ -8,7 +8,7 @@ from claimshield.workflow import (
     WorkflowError, approve_appeal, get_appeal, get_row, load_claim, save_appeal_draft,
 )
 
-page_header("Appeals")
+page_header("Appeals", "Answer a rejection with evidence from the claim file.")
 claims = load_claims()
 claims = claims[
     claims["status"].isin(["rejected", "appealed"]) & (claims["source"] != SOURCES["history"])
@@ -38,6 +38,7 @@ if row["status"] == "rejected":
         height=80,
     )
     if st.button("Write a new draft" if appeal else "Write the appeal letter", key="write",
+                 icon=":material/edit_document:",
                  type="secondary" if appeal else "primary"):
         with st.spinner("Finding evidence and writing the letter"):
             result = write_appeal(claim, row["claim_no"], reason, words, claim_id)
@@ -90,7 +91,7 @@ with st.container(border=True):
             st.session_state["appeal_error"] = str(problem)
 
     unlocked = bool(name.strip() and reviewed and letter.strip() and not problems)
-    st.button("Approve the appeal", type="primary", key="approve_appeal", disabled=not unlocked,
+    st.button("Approve the appeal", type="primary", icon=":material/how_to_reg:", key="approve_appeal", disabled=not unlocked,
               on_click=approve)
     if not unlocked:
         st.caption("Enter your name, press Enter, and tick the box. Wrong citations must be fixed.")

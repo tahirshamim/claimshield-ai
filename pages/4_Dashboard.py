@@ -6,7 +6,7 @@ from claimshield.ui import page_header
 
 BAR_COLOR, TEXT_COLOR, MUTED_COLOR = "#0F766E", "#12303A", "#5B7078"
 
-page_header("Dashboard")
+page_header("Dashboard", "Claims, rejection reasons and money at risk.")
 claims = load_claims()
 if claims.empty:
     st.info("No claims have been checked yet.")
@@ -81,7 +81,7 @@ event = st.dataframe(
 rows = event.selection.rows
 selected = table.iloc[rows[0]] if rows and rows[0] < len(table) else None
 openable = selected is not None and selected["source"] != "Synthetic history"
-if st.button("Open claim", type="primary", disabled=not openable, key="open"):
+if st.button("Open claim", type="primary", icon=":material/open_in_new:", disabled=not openable, key="open"):
     st.session_state["claim_id"] = int(selected["id"])
     st.switch_page("pages/2_Claim_Review.py")
 if selected is not None and not openable:

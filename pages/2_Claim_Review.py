@@ -5,19 +5,20 @@ from claimshield.extract import iter_facts
 from claimshield.messages import patient_message, whatsapp_link
 from claimshield.policy import doc_label, load_policy
 from claimshield.risk import past_rejections
-from claimshield.ui import highlight_html, page_header, pakistan_time, plain
+from claimshield.ui import highlight_html, page_header, pakistan_time, plain, status_badge
 from claimshield.workflow import (
     WorkflowError, approve_and_submit, confirm_code, get_row, load_claim, mark_paid, mark_rejected,
 )
 
-RISK_COLORS = {"Low": "green", "Medium": "orange", "High": "red"}
+
+DONE, SKIPPED = ":green[:material/check_circle:]", ":gray[:material/do_not_disturb_on:]"
 
 
 def field_label(name: str) -> str:
     return name.replace("_", " ").replace("pkr", "(PKR)").capitalize()
 
 
-page_header("Claim Review")
+page_header("Claim Review", "See what is missing, confirm the code, then approve.")
 claim_id = st.session_state.get("claim_id")
 claim = load_claim(claim_id) if claim_id else None
 if claim is None:
@@ -27,7 +28,6 @@ if claim is None:
     st.stop()
 
 row = get_row(claim_id)
-st.markdown(f"**Claim {row['claim_no']}** · {row['status'].capitalize()}")
 for error in claim.errors:
     st.error(error, icon=":material/cloud_off:")
 for warning in claim.warnings:
@@ -35,34 +35,37 @@ for warning in claim.warnings:
 
 # Result and risk
 result, risk = claim.policy, claim.risk
-(st.success if result.ready else st.error)(f"**{result.summary}**")
 category = result.category_label or ("Not covered" if result.complete else "Unknown")
-with st.container(border=True):
-    left, right = st.columns([1, 3], vertical_alignment="center")
-    left.caption("Rejection risk")
-    if result.complete:
-        left.badge(f"{risk.level} risk", color=RISK_COLORS[risk.level])
-        right.markdown(f"**Main reason:** {plain(risk.top_reason)}")
-        rejected, total, common = past_rejections(result.category)
-        if rejected:
-            right.caption(
-                f"Past claims (demo data): {rejected} of {total} {plain(category)} claims were "
-                f"rejected, most often for: {plain(common).lower()}."
-            )
-    else:
-        left.badge("Unknown", color="gray")
-        right.markdown("The risk cannot be scored until the claim details are read.")
-
-st.markdown(f"**Category:** {plain(category)}")
+st.markdown(f"**{row['claim_no']}** · {plain(category)} {status_badge(row['status'])}")
+(st.success if result.ready else st.error)(f"**{result.summary}**")
 stay, amount = claim.facts.length_of_stay, claim.facts.billed_amount
-columns = st.columns(3)
-columns[0].metric("Stay", "Unknown" if stay is None else f"{stay} days")
-columns[1].metric("Billed (PKR)", "Unknown" if amount is None else f"{amount:,.0f}")
-columns[2].metric("Checks failed", len(result.failed))
+columns = st.columns(4)
+level = risk.level if result.complete else "Unknown"
+columns[0].container(key=f"risk_{level}").metric("Rejection risk", level, border=True)
+columns[1].metric("Stay", "Unknown" if stay is None else f"{stay} days", border=True)
+columns[2].metric(
+    "Billed (PKR)", "Unknown" if amount is None else f"{amount:,.0f}", border=True
+)
+columns[3].metric("Checks failed", len(result.failed), border=True)
+if result.complete:
+    st.markdown(f"**Main reason:** {plain(risk.top_reason)}")
+    rejected, total, common = past_rejections(result.category)
+    if rejected:
+        st.caption(
+            f"Past claims (demo data): {rejected} of {total} {plain(category)} claims were "
+            f"rejected, most often for: {plain(common).lower()}."
+        )
+else:
+    st.markdown("The risk cannot be scored until the claim details are read.")
+
+checklist, coding, approval, update, details, documents = st.tabs([
+    ":material/checklist: Checklist", ":material/medical_information: ICD-10 code",
+    ":material/how_to_reg: Approval", ":material/chat: Patient update",
+    ":material/table_rows: Details", ":material/description: Documents",
+])
 
 # ICD-10 code
-with st.container(border=True):
-    st.subheader("ICD-10 code")
+with coding:
     current = claim.facts.icd_codes[0] if claim.facts.icd_codes else None
     suggestion = claim.icd
     if current:
@@ -117,8 +120,7 @@ def step(action, *args) -> None:
         st.session_state["step_error"] = str(error)
 
 
-with st.container(border=True):
-    st.subheader("Staff approval")
+with approval:
     if problem := st.session_state.pop("step_error", None):
         st.error(problem)
     if row["status"] == "checked":
@@ -129,7 +131,7 @@ with st.container(border=True):
             "Some checks failed. I still want to submit this claim", key=f"accept_{claim_id}"
         )
         st.button(
-            "Approve and submit", type="primary", key="approve",
+            "Approve and submit", type="primary", key="approve", icon=":material/how_to_reg:",
             disabled=not (name.strip() and reviewed and accept),
             on_click=step, args=(approve_and_submit, claim_id, name, reviewed, accept),
         )
@@ -160,8 +162,7 @@ with st.container(border=True):
         if st.button(label, type="primary", key="appeal"):
             st.switch_page("pages/3_Appeals.py")
 
-with st.container(border=True, key="patient_update"):
-    st.subheader("Patient update")
+with update.container(key="patient_update"):
     messages = patient_message(row["status"], row["claim_no"], result)
     language = st.segmented_control(
         "Language", list(messages), default="English", required=True, key="language"
@@ -174,21 +175,19 @@ with st.container(border=True, key="patient_update"):
     st.link_button("Open in WhatsApp", whatsapp_link(messages[language]), icon=":material/chat:")
     st.caption("Copy the text with the icon in its corner. Nothing is sent automatically.")
 
-checklist, details, documents = st.tabs(["Policy checklist", "Extracted details", "Documents"])
-
 with checklist:
     st.caption("These checks are fixed rules from the panel policy. AI does not decide them.")
     order = {"high": 0, "medium": 1, "low": 2}
     for finding in sorted(result.failed, key=lambda f: order[f.severity]):
-        icon = "⚠️" if finding.severity == "low" else "❌"
+        icon = ":orange[:material/warning:]" if finding.severity == "low" else ":red[:material/cancel:]"
         with st.container(border=True):
             st.markdown(f"{icon} **{finding.rule_id}** · {plain(finding.message)}")
             notes = [f"{finding.severity.capitalize()} severity"]
             notes += [f"Evidence: “{plain(e.quote)}”" for e in finding.evidence]
             st.caption("  \n".join(notes))
     for finding in (f for f in result.findings if f.passed):
-        st.markdown(f"{'✅' if finding.checked else '➖'} **{finding.rule_id}** · {plain(finding.message)}")
-    st.caption("➖ means the check could not run because information is missing.")
+        st.markdown(f"{DONE if finding.checked else SKIPPED} **{finding.rule_id}** · {plain(finding.message)}")
+    st.caption(f"{SKIPPED} means the check could not run because information is missing.")
 
 facts = [(name, fact) for name, fact in iter_facts(claim.extraction)]
 

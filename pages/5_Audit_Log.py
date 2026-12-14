@@ -5,10 +5,10 @@ import streamlit as st
 from claimshield.dashboard import load_audit_log
 from claimshield.ui import page_header, pakistan_time
 
-page_header("Audit Log")
-st.write(
-    "Every AI call and every staff action is recorded here. The log cannot be edited. AI output "
-    "is stored with personal data masked."
+page_header(
+    "Audit Log",
+    "Every AI call and staff action. The log cannot be edited, and personal data in AI output "
+    "is masked.",
 )
 log = load_audit_log()
 if log.empty:

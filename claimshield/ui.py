@@ -8,19 +8,42 @@ import streamlit as st
 
 from claimshield.extract import find_spans
 
+STATUS_STYLE = {
+    "checked": ("blue", "fact_check"), "approved": ("blue", "how_to_reg"),
+    "submitted": ("violet", "send"), "paid": ("green", "payments"),
+    "rejected": ("red", "block"), "appealed": ("orange", "gavel"),
+}
+STYLE = """<style>
+[data-testid="stMainBlockContainer"] {max-width: 1080px; padding-top: 3.5rem;}
+[data-testid="stMetric"] {background: #fff;}
+[data-testid="stMetricLabel"] {color: #55707A;}
+.st-key-risk_High [data-testid="stMetricValue"] {color: #B42318;}
+.st-key-risk_Medium [data-testid="stMetricValue"] {color: #B54708;}
+.st-key-risk_Low [data-testid="stMetricValue"] {color: #067647;}
+.st-key-hero {background: linear-gradient(120deg, #E7F5F3, #F5F8F8); border-radius: 16px; padding: 2rem;}
+</style>"""
 SAFETY_BANNER = "Synthetic/anonymized data only, not medical advice"
 
 
-def page_header(title: str) -> None:
-    """Draw the safety banner and title.
+def page_header(title: str, subtitle: str = "") -> None:
+    """Draw the safety banner, title and one line about the page.
 
     Streamlit can run a page file without app.py when a page URL is the first request
     after a server start. In that case go to app.py once, so the navigation is set up.
     """
     if "app_started" not in st.session_state:
         st.switch_page("app.py")
-    st.warning(SAFETY_BANNER, icon=":material/warning:")
-    st.title(title)
+    st.html(STYLE)
+    st.badge(SAFETY_BANNER, icon=":material/info:", color="orange")
+    st.title(title, anchor=False)
+    if subtitle:
+        st.caption(subtitle)
+
+
+def status_badge(status: str) -> str:
+    """Markdown for a colored claim status with an icon."""
+    color, icon = STATUS_STYLE.get(status, ("gray", "draft"))
+    return f":{color}-badge[:material/{icon}: {status.capitalize()}]"
 
 
 def pakistan_time(timestamp: str) -> str:
