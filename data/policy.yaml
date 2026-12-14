@@ -123,6 +123,7 @@ exclusions:
     rule: "no admission_date, no inpatient document and not dialysis"
     # An operative note without dates is a missing field (R02), not an OPD visit.
     inpatient_documents: [discharge_summary, operative_note, cath_lab_report, emergency_note]
+    inpatient_phrases: ["has been admitted", "was admitted", "is admitted", "admitted to", "admitted with"]
 
 # R13: words that show a report is mentioned, and the document types that prove it is attached.
 referenced_reports:

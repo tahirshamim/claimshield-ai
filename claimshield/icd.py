@@ -40,6 +40,9 @@ Rules:
 - Choose only from the candidate list. Copy the code exactly.
 - Choose the most specific code that the text supports. If the side, organism or severity is not
   stated, choose the unspecified code. Never assume details.
+- A complication that is stated (perforation, gangrene, abscess, sepsis) must be in the chosen
+  description when a candidate has it. Never choose a code that says "without" it. Prefer the
+  candidate with that complication and the fewest other details that are not stated.
 - For a delivery, choose the reason for it, or the delivery encounter when no reason is stated.
 - alternatives: up to 3 other candidate codes that could also fit, best first.
 - confidence is 0 to 1. Use a low value when no candidate fits well.

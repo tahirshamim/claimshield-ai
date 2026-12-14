@@ -110,6 +110,11 @@ def test_removal_of_teeth_is_dental():
 def test_opd_visit_is_excluded_but_undated_operation_is_not():
     opd = claim(doc_types={D.consultation}, admission_date=None)
     assert "OPD" in finding(opd, "R05").message
+    admitted = claim(
+        doc_types={D.consultation}, admission_date=None,
+        source_text="The patient has been admitted and treated for pneumonia.",
+    )
+    assert finding(admitted, "R05").passed
     assert finding(claim(admission_date=None), "R05").passed
 
 

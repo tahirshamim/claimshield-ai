@@ -298,6 +298,7 @@ def _check_exclusions(facts, policy, category, attached, ok, fail) -> None:
             facts.admission_date is None
             and category != "dialysis"
             and not attached & set(exclusion["inpatient_documents"])
+            and not _has_phrase(facts.source_text, exclusion["inpatient_phrases"])
         ):
             fail("R05", "excluded_treatment", f"{exclusion['label']} is excluded.",
                  ["OPD visit without admission"])
