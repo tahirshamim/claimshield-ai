@@ -156,6 +156,9 @@ with st.container(border=True):
         st.error(f"**Rejected by the panel:** {plain(reasons[row['rejection_reason']]['label'])}")
         if row["rejection_note"]:
             st.caption(f"Panel's words: {plain(row['rejection_note'])}")
+        label = "Write an appeal" if row["status"] == "rejected" else "Open the appeal"
+        if st.button(label, type="primary", key="appeal"):
+            st.switch_page("pages/3_Appeals.py")
 
 with st.container(border=True, key="patient_update"):
     st.subheader("Patient update")

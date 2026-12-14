@@ -15,7 +15,8 @@ def home() -> None:
     st.subheader("Check a hospital insurance claim before you submit it")
     st.write(
         "ClaimShield checks Sehat Card and corporate panel claims against the panel policy, "
-        "suggests ICD-10 codes with evidence, and scores the risk of rejection."
+        "suggests ICD-10 codes with evidence, scores the risk of rejection, and drafts appeals "
+        "for rejected claims."
     )
     st.write("Staff review and approve every claim. AI output is only a suggestion.")
 
