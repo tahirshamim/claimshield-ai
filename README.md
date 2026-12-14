@@ -12,6 +12,8 @@ aims to find these problems **before** submission and help staff appeal when a c
 
 **Live app:** https://claimshield-ai.streamlit.app/
 
+**Demo video:** https://www.youtube.com/watch?v=3sahiGIdJRk
+
 ## What it does
 
 1. Reads PDFs, scans and phone photos of claim documents.
