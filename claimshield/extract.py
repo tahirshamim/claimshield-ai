@@ -112,6 +112,29 @@ def quote_matches(quote: str, text: str) -> bool:
     return set(re.findall(r"\d+", quote)) <= set(re.findall(r"\d+", window))
 
 
+def find_spans(text: str, quotes: list[str]) -> list[tuple[int, int]]:
+    """Character ranges of the quotes in the text, merged and in order."""
+    spans = []
+    for quote in quotes:
+        words = quote.split()
+        if not words:
+            continue
+        exact = re.search(r"\s+".join(map(re.escape, words)), text, re.IGNORECASE)
+        if exact:
+            spans.append(exact.span())
+        elif 8 <= len(quote) <= len(text):
+            close = fuzz.partial_ratio_alignment(quote, text, score_cutoff=85)
+            if close:
+                spans.append((close.dest_start, close.dest_end))
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 def find_quote(evidence: Evidence, masked_texts: dict[str, str]) -> str | None:
     """Return the id of the document that contains the quote, trying the claimed one first."""
     order = sorted(masked_texts, key=lambda doc_id: doc_id != evidence.doc_id)

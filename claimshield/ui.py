@@ -5,7 +5,8 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import streamlit as st
-from rapidfuzz import fuzz
+
+from claimshield.extract import find_spans
 
 SAFETY_BANNER = "Synthetic/anonymized data only, not medical advice"
 
@@ -31,29 +32,6 @@ def pakistan_time(timestamp: str) -> str:
 def plain(text: str | None) -> str:
     """Escape document text so it is shown literally, not as Markdown, math or HTML."""
     return re.sub(r"([\\`*_{}\[\]()#+\-.!|~$<>:])", r"\\\1", " ".join((text or "").split()))
-
-
-def find_spans(text: str, quotes: list[str]) -> list[tuple[int, int]]:
-    """Character ranges of the quotes in the text, merged and in order."""
-    spans = []
-    for quote in quotes:
-        words = quote.split()
-        if not words:
-            continue
-        exact = re.search(r"\s+".join(map(re.escape, words)), text, re.IGNORECASE)
-        if exact:
-            spans.append(exact.span())
-        elif 8 <= len(quote) <= len(text):
-            close = fuzz.partial_ratio_alignment(quote, text, score_cutoff=85)
-            if close:
-                spans.append((close.dest_start, close.dest_end))
-    merged: list[tuple[int, int]] = []
-    for start, end in sorted(spans):
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
-        else:
-            merged.append((start, end))
-    return merged
 
 
 def highlight_html(text: str, quotes: list[str], only_marked: bool = False) -> str:

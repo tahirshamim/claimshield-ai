@@ -195,6 +195,43 @@ def mark_paid(claim_id: int, actor: str = "staff") -> None:
     audit.log_event("paid", actor=actor, claim_id=claim_id)
 
 
+def get_appeal(claim_id: int) -> sqlite3.Row | None:
+    with db.connect() as conn:
+        return conn.execute(
+            "SELECT * FROM appeals WHERE claim_id = ? ORDER BY id DESC LIMIT 1", (claim_id,)
+        ).fetchone()
+
+
+def save_appeal_draft(claim_id: int, letter: str) -> None:
+    """Keep one draft for a rejected claim. A new draft replaces the old one."""
+    row = get_row(claim_id)
+    if row is None or row["status"] != "rejected":
+        raise WorkflowError("Only a rejected claim can be appealed.")
+    with db.connect() as conn:
+        conn.execute("DELETE FROM appeals WHERE claim_id = ? AND status = 'draft'", (claim_id,))
+        conn.execute(
+            "INSERT INTO appeals (claim_id, rejection_reason, letter, status)"
+            " VALUES (?, ?, ?, 'draft')", (claim_id, row["rejection_reason"], letter),
+        )
+
+
+def approve_appeal(claim_id: int, letter: str, name: str, reviewed: bool) -> None:
+    """A named person approves the final letter. The claim then becomes `appealed`."""
+    name, letter = " ".join(name.split()), letter.strip()
+    if not name or not reviewed or not letter:
+        raise WorkflowError("Enter your name and confirm that you reviewed the letter.")
+    save_appeal_draft(claim_id, letter)
+    with db.connect() as conn:
+        _move(conn, claim_id, "appealed")
+        conn.execute(
+            "UPDATE appeals SET status = 'approved' WHERE claim_id = ? AND status = 'draft'",
+            (claim_id,),
+        )
+    audit.log_event("approve_appeal", actor=name, claim_id=claim_id, output_json=json.dumps(
+        {"reviewed_letter": True, "letter": letter}, ensure_ascii=False
+    ))
+
+
 def _move(conn: sqlite3.Connection, claim_id: int, status: str, **columns: str) -> None:
     """Change the status if the step is allowed. `columns` are set in the same update."""
     allowed_from = [old for old, new in TRANSITIONS.items() if status in new]
