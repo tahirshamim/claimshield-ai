@@ -35,7 +35,7 @@ The demo claims A to C are saved results of real runs. The 40 history rows are s
 ## Team
 
 - **Tahir Bin Shamim**: application development
-- **Abdullah Agha**: architecture and UI design
+- **Abdullah Agha**: architecture, UI design and live app testing
 
 Final-year students, Bachelor of Computer Science, NED University of Engineering and Technology.
 

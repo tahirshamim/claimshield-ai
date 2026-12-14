@@ -27,6 +27,17 @@ run in this test. Each is a single report without a bill, so missing documents a
 
 After these fixes, reports 1 and 5 no longer count as unseen. All development samples were run again.
 
+## Live app test by Abdullah Agha (14 Dec 2026)
+
+Done by hand on https://claimshield-ai.streamlit.app/, as reported by the tester.
+
+| Step | Expected | Result |
+|---|---|---|
+| Check sample A | Ready to submit | OK |
+| Check sample B | Chest X-ray missing, High risk | OK |
+| Check a phone photo sample | The photo is read and a result is shown | OK |
+| Write the appeal letter | The citations match the documents | OK |
+
 ## Other checks
 
 | Check | Result |
